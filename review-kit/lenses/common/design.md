@@ -85,6 +85,15 @@ What a reviewer checks in the design of production code: what to expose, which b
   the validator's rule (skip the action, hold the entity to the stricter
   limit), matching how the file's other unvalidated-input defaults behave.
   Say in the comment that the validator is the primary gate.
+- A safety check fails closed on the input it needs. Where a gate the change
+  adds depends on a value that can be absent, zero or a default (a target
+  that reads as 0 when its configuration is missing), the missing input
+  rejects the item; it never passes it. Documenting the hole in a comment or
+  the description is not the fix, and neither is "no production
+  configuration reaches it today": a setting that reports the check as on
+  while it gates nothing misleads everyone who reads it. Match the sibling
+  gates in the same file: a new check whose missing-input default is
+  permissive where theirs is strict is a finding on its own.
 - A `case` whose whole body is a fatal-in-debug log plus a fallback is a dead
   branch (`lenses/cpp/cpp.md` §3).
 - Write a production-reachability proof for every behavior change. Test

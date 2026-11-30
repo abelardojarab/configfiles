@@ -131,3 +131,15 @@ new class of finding here, so every reviewer runs the same list.
     that relies on it. None is Medium: require the configuration to say
     what it wants and validate it. A metric or log that reports the
     fallback's check as off while it runs is part of the same finding.
+23. Inputs that make a new safety check pass vacuously
+    (`lenses/common/design.md` §2). Every gate, guard or safety check the
+    change adds: list the inputs that make it always pass (an absent
+    optional, a default or zero target, an empty collection, a sentinel),
+    and for each, name the line that rejects the item instead. A vacuous
+    input with no rejection is Medium; High when a setting or metric reports
+    the check as enabled while it gates nothing. Documenting the hole is not
+    a fix, and neither is "no production configuration reaches it": do not
+    resolve it by editing a comment or the description, and do not decline
+    it as defensive code. A new check whose missing-input default is
+    permissive where its sibling gates' default is strict is a finding on
+    its own.
