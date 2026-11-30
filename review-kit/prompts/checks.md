@@ -143,3 +143,10 @@ new class of finding here, so every reviewer runs the same list.
     it as defensive code. A new check whose missing-input default is
     permissive where its sibling gates' default is strict is a finding on
     its own.
+24. Mutable state read inside a multi-step pass (`lenses/common/design.md`
+    §2). Every mutable field the change reads after earlier steps of the
+    same pass can have changed it: name the step that mutates it before the
+    read, and say why the post-step value is the one the gate wants. A
+    comparison against an inflated or stale value is Medium, High where it
+    loosens a safety gate. A comment that states the interaction is not a
+    fix.
