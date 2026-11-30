@@ -26,7 +26,11 @@ keeps things simple, researches first and agrees on the solution before code.
 5. Keep it simple. Smallest change that solves the one problem: no speculative
    parameters, no new abstraction with one caller, no struct or loop that exists
    only to feed one function, no special case the general path already handles,
-   no test scaffolding larger than the logic.
+   no test scaffolding larger than the logic. This is not a reason to leave a
+   safety gate open: a branch that rejects an input the gate cannot evaluate,
+   or that fails closed on a precondition only a validator enforces, is
+   required by `lenses/common/design.md` §2 and is never declined as defensive
+   code for an unreachable state.
 6. Research first. Search the repository for an existing helper, pattern or
    formula before writing one, and follow it. If you deviate from the local
    pattern, say why.
