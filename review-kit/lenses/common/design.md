@@ -77,6 +77,14 @@ What a reviewer checks in the design of production code: what to expose, which b
   loop where the item has an outcome to record, log loudly (fatal in debug
   builds), record the outcome and continue, never return an error for the
   whole run (`lenses/cpp/cpp.md` §5 for the C++ form).
+- Carve-out: a precondition that only a validator enforces is still checked
+  where it is read. The bullet above does not cover a state that is
+  impossible only because a validator rejects it: a caller that skips or
+  bypasses the validator reaches the same code. The read site logs loudly
+  (fatal in debug builds) and takes the safe no-op, in the same direction as
+  the validator's rule (skip the action, hold the entity to the stricter
+  limit), matching how the file's other unvalidated-input defaults behave.
+  Say in the comment that the validator is the primary gate.
 - A `case` whose whole body is a fatal-in-debug log plus a fallback is a dead
   branch (`lenses/cpp/cpp.md` §3).
 - Write a production-reachability proof for every behavior change. Test
