@@ -127,8 +127,13 @@ code is glue.
 - No whole-dict assertions (`assert policy == base` breaks when a concurrent
   change adds a default). Assert specific fields, or filter excluded keys first:
   `rest = {k: v for k, v in policy.items() if k not in _IGNORED_KEYS}`.
-- Fail early in builders: precondition checks raise `ValueError` inside the
-  builder, not downstream.
+- Fail early in builders, for what only the builder sees: a precondition on
+  the builder's own arguments (an argument it would silently drop, a
+  combination it can't route) raises `ValueError` inside the builder, not
+  downstream. A rule on the generated message's contents is not re-checked
+  there: it belongs to the validator that runs at load
+  (`lenses/common/design.md` §3), and the builder's tests cover plumbing,
+  not the validator's rules.
 - Negative sweeps: every dark-launch or override test loops over all
   environments and asserts the feature is on only for its targets and never
   leaks into others.

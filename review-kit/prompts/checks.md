@@ -150,3 +150,11 @@ new class of finding here, so every reviewer runs the same list.
     comparison against an inflated or stale value is Medium, High where it
     loosens a safety gate. A comment that states the interaction is not a
     fix.
+25. Validation added to a configuration builder (`lenses/common/design.md`
+    §3). Every check the change adds to a builder or generator of
+    configuration: name the line of the load-time validator that checks the
+    same rule. If one exists, the builder copy is Medium: delete it and trim
+    the builder tests that exercise it, unless it guards something the
+    message can't show (an argument the builder drops or routes). A drift
+    between the copy and the validator is the same finding, not a reason to
+    extend or document the copy.

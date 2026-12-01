@@ -54,6 +54,10 @@ from the author, and finds bugs the author's own pass misses.
    the production function that makes the same decision and either calls it or
    mirrors it term by term, including every alternative (`a` non-empty or
    `source == AUTO`). A check written from the field name alone is a "no".
+   This is for filters and skips that must decide the way production does
+   (conformance tests, joins), not for validation: a copy of a validator's
+   rules in a configuration builder is a duplicate to delete, not a mirror
+   to complete (`lenses/common/design.md` §3).
 2. Same granularity as production. For each config field the diff reads, state
    which entity owns it in production (parent, child, member) and which code
    enforces that. If production decides per group, the diff decides per group:

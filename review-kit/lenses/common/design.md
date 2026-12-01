@@ -133,6 +133,18 @@ What a reviewer checks in the design of production code: what to expose, which b
   test or caller. Parameterize an existing helper (`GetRateLimits(policy,
   current_load)`) so callers reuse its edge-case logic ("0 means no limit")
   instead of restating it inline.
+- One validator per configuration message, across languages. A rule on a
+  message's contents (allowed enum values, which checks exist, ranges, "at
+  least one enabled") lives only in the validator that runs when the
+  configuration is loaded. Don't re-implement it in the configuration
+  builder or generator: if a presubmit test loads the generated
+  configuration through that validator, a bad value already fails there. A
+  copy hardcodes check names and enum values into the builder, ties the
+  builder's tests to every future value, and drifts (it rejects values the
+  validator accepts, or misses a rule the validator adds). The builder
+  checks only what the message can't show: an argument it drops or routes.
+  This covers checks a change adds; existing builder checks stay unless the
+  change touches them.
 - Behavior implemented twice (a CPU reference and a GPU kernel, a Python
   library and its C++ core, two language clients) changes in both in the
   same stack. If one side cannot change yet, the description names it and
