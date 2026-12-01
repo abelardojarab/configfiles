@@ -430,6 +430,12 @@ if [[ -f "$HOME/workspace/configfiles/dotfiles/.bashrc.gtags" ]]; then
   . "$HOME/workspace/configfiles/dotfiles/.bashrc.gtags"
 fi
 
+# CitC workspace switcher with fzf (ws).
+if [[ -f "$HOME/workspace/configfiles/dotfiles/.bashrc.citc" ]]; then
+  # shellcheck disable=SC1091
+  . "$HOME/workspace/configfiles/dotfiles/.bashrc.citc"
+fi
+
 # TSAN
 export TSAN_OPTIONS="halt_on_error=1:abort_on_error=1:die_after_fork=0"
 export ASAN_OPTIONS=abort_on_error=1:detect_leaks=0

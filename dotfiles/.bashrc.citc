@@ -1,0 +1,93 @@
+# shellcheck shell=bash
+# CitC workspace switcher for fzf. `ws` lists every workspace under
+# /google/src/cloud/$USER (jj and Fig), previews its `jj log` (or `hg xl`),
+# and cds into the picked workspace's google3/. ctrl-d deletes the
+# highlighted workspace after a confirmation. Sourced by ~/.bashrc on hosts
+# with CitC (gLinux); elsewhere `ws` says there is no CitC root.
+
+_ws_root="/google/src/cloud/$USER"
+
+# Prints "<name>\t<jj|fig>" per workspace. Skips jj-export-* clients, which
+# jj creates for uploads and deletes on its own.
+_ws_list() {
+  local d
+  for d in "$_ws_root"/*/; do
+    [[ -d "$d" ]] || continue
+    d="${d%/}"; d="${d##*/}"
+    [[ "$d" == jj-export-* ]] && continue
+    if [[ -d "$_ws_root/$d/.jj" ]]; then
+      printf '%s\tjj\n' "$d"
+    else
+      printf '%s\tfig\n' "$d"
+    fi
+  done
+}
+
+# Same output as `jj log` (graph, colors, default revset). --ignore-working-copy
+# skips the snapshot, so the preview is fast and never commits in-flight edits.
+_ws_preview() {
+  local g3="$_ws_root/$1/google3"
+  if [[ -d "$_ws_root/$1/.jj" ]]; then
+    (cd "$g3" && command jj log --no-pager --color=always --ignore-working-copy \
+      --limit 30 2>&1)
+  else
+    (cd "$g3" && hg xl --color=always 2>&1 | head -40)
+  fi
+}
+
+# Deletes workspace $1 after a prompt. A workspace with non-empty commits of
+# yours that are not submitted asks you to type its name instead of y, since
+# deleting it loses any of them that were never uploaded.
+_ws_delete() {
+  local name="$1" kind work answer
+  [[ -n "$name" && -d "$_ws_root/$name" ]] || return 0
+  if [[ -d "$_ws_root/$name/.jj" ]]; then
+    kind=jj
+    work=$(cd "$_ws_root/$name/google3" && command jj log --no-pager \
+      --color=always --ignore-working-copy --no-graph \
+      -r 'mine() & mutable() & ~empty()' \
+      -T 'change_id.short() ++ " " ++ description.first_line() ++ "\n"' 2>/dev/null)
+  else
+    kind=fig
+    work=$(cd "$_ws_root/$name/google3" && hg log --color=always \
+      -r 'draft()' -T '{node|short} {desc|firstline}\n' 2>/dev/null)
+  fi
+  clear
+  printf 'Delete %s workspace %s?\n\n' "$kind" "$name"
+  if [[ -n "$work" ]]; then
+    printf 'It has unsubmitted commits; any never uploaded are lost:\n%s\n\n' "$work"
+    read -r -p "Type the workspace name to delete it: " answer
+    [[ "$answer" == "$name" ]] || { echo "Not deleted."; sleep 1; return 0; }
+  else
+    read -r -p "No unsubmitted commits. Delete? [y/N] " answer
+    [[ "$answer" == [yY] ]] || return 0
+  fi
+  # Run from $HOME: a workspace can't be deleted from inside itself.
+  if [[ "$kind" == jj ]]; then
+    (cd "$HOME" && command jj piper citc delete "$name")
+  else
+    (cd "$HOME" && hg citc -d "$name")
+  fi
+  read -r -p "Press enter to return to the list. " _
+}
+
+ws() {
+  if [[ ! -d "$_ws_root" ]]; then
+    echo "ws: no CitC root at $_ws_root" >&2
+    return 1
+  fi
+  local pick
+  # fzf runs --preview, --bind and reload commands with $SHELL -c; exporting
+  # the functions and forcing bash avoids re-quoting their bodies there.
+  export _ws_root
+  export -f _ws_list _ws_preview _ws_delete
+  pick=$(_ws_list | SHELL=/bin/bash fzf --ansi --delimiter=$'\t' --with-nth=1,2 \
+      --select-1 --exit-0 --query="$*" --height=80% \
+      --header="enter: cd to google3/   ctrl-d: delete workspace" \
+      --preview '_ws_preview {1}' --preview-window=right:65% \
+      --bind 'ctrl-d:execute(_ws_delete {1})+reload(_ws_list)' | cut -f1)
+  # A deleted current workspace leaves the shell in a missing directory.
+  [[ -d "$PWD" ]] || cd "$HOME" || return 1
+  [[ -z "$pick" ]] && return 1
+  cd "$_ws_root/$pick/google3" || return 1
+}
