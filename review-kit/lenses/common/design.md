@@ -144,7 +144,10 @@ What a reviewer checks in the design of production code: what to expose, which b
   validator accepts, or misses a rule the validator adds). The builder
   checks only what the message can't show: an argument it drops or routes.
   This covers checks a change adds; existing builder checks stay unless the
-  change touches them.
+  change touches them. It doesn't conflict with the §2 carve-out: a read
+  site that re-checks one validator precondition and takes the safe no-op
+  is a fail-safe where the configuration is consumed, while a builder copy
+  re-implements the validator's rules where it is produced.
 - Behavior implemented twice (a CPU reference and a GPU kernel, a Python
   library and its C++ core, two language clients) changes in both in the
   same stack. If one side cannot change yet, the description names it and
