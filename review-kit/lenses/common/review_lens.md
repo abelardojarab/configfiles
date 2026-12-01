@@ -78,19 +78,13 @@ from the author, and finds bugs the author's own pass misses.
 6. Comments and scope match the code. After any logic change, re-read the
    test's doc comment, the failure message and the description's scope
    paragraph against the final code.
-7. Moved helpers pass a readability review in their new home: pure arithmetic
-   helpers are compile-time where the language allows, parameters have full
-   domain names matching sibling declarations, and the comment is rewritten
-   for the new callers (exact return value, no history of deleted code).
-8. Function comments start with a verb phrase, have an explicit antecedent for
-   every pronoun, and state preconditions enforced by callees before
-   early-return paths.
-9. New overloads and parameters are tested in the change that adds them, with
-   an argument that differs from the old default so a version that ignored it
-   fails.
-10. Test import hygiene: import what the test uses directly, and never call a
-    value-returning lookup twice in one assertion; bind it once per
-    iteration.
+7. Moved helpers pass a readability review in their new home: the language
+   lens's comments section (`lenses/cpp/cpp.md` §1 for C++).
+8. Function comment grammar and callee preconditions: `code_quality.md` §2.
+9. New overloads and parameters are tested in the change that adds them:
+   `code_quality.md` §5.
+10. Test import hygiene and lookups bound once per iteration:
+    `code_quality.md` §3 and §5.
 11. Items 1-2 apply to sentences too. A sentence that says when something
     happens, or where two components differ, names the production predicate at
     every level (a global enable and a per-entity setting) and checks every
