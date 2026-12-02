@@ -21,8 +21,8 @@
 # Dockerfiles and CMake files; Verilator for HDL simulation; jj
 # for Jujutsu repositories
 # and the editor's jj extensions; gh for GitHub; gcloud for Google Cloud
-# and Gemini Code Assist; Claude Code, the Gemini CLI, aider, opencode
-# and xAI's Grok CLI;
+# and Gemini Code Assist; Claude Code, the Gemini CLI, aider, opencode,
+# xAI's Grok CLI and OpenAI's Codex CLI;
 # GNU Global with exuberant-ctags for source tagging; the Slurm
 # commands, run on the host for its cluster; and everyday
 # command-line tools, tig, fzf, bat and nvtop among them.
@@ -324,6 +324,24 @@ RUN curl -fsSL -o /tmp/grok.tgz "${GROK_URL}/${GROK_TGZ}" \
          z.brotliDecompressSync(f.readFileSync("/tmp/package/bin/grok.br")))' \
  && install -m 0755 /tmp/grok /usr/local/bin/grok \
  && rm -rf /tmp/grok.tgz /tmp/package /tmp/grok
+
+# OpenAI's Codex CLI, the binary from its GitHub release, at the host's
+# version, checked against the SHA-256 GitHub publishes for the asset. A
+# rebuild with a new pin updates it, so its update check is off, set in
+# /etc/codex/config.toml, the system config Codex reads beneath
+# ~/.codex/config.toml. `codex login` signs it in to ChatGPT or with an
+# OpenAI API key; it keeps its state in ~/.codex on /config.
+ARG CODEX_URL=https://github.com/openai/codex/releases/download
+ARG CODEX_TGZ=rust-v0.173.0/codex-x86_64-unknown-linux-musl.tar.gz
+ARG CODEX_SUM=9f2e6e3cc1979d74c262aab702db9c1140d3c7480594e7bc02955544ccd24619
+RUN curl -fsSL -o /tmp/codex.tgz "${CODEX_URL}/${CODEX_TGZ}" \
+ && echo "${CODEX_SUM}  /tmp/codex.tgz" | sha256sum -c - \
+ && tar -C /tmp -xzf /tmp/codex.tgz codex-x86_64-unknown-linux-musl \
+ && install -m 0755 /tmp/codex-x86_64-unknown-linux-musl \
+      /usr/local/bin/codex \
+ && mkdir -p /etc/codex \
+ && echo 'check_for_update_on_startup = false' > /etc/codex/config.toml \
+ && rm -f /tmp/codex.tgz /tmp/codex-x86_64-unknown-linux-musl
 
 # LLVM 23, the current stable branch, from apt.llvm.org, as the default
 # clang, clangd, clang-format, clang-tidy, lld and lldb (linked into
