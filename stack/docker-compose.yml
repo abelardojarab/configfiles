@@ -245,6 +245,7 @@ services:
       - vllm
       - rag_api
       - cli-proxy-api
+      - litellm-claude-proxy
       # vllm:
       #   condition: service_healthy
     ports:
@@ -269,6 +270,8 @@ services:
       - GOOGLE_KEY=${GOOGLE_KEY}
       - ANTHROPIC_KEY=${ANTHROPIC_KEY}
       - CLI_PROXY_API_KEY=${CLI_PROXY_API_KEY}
+      # For the litellm endpoint in ~/containers/librechat/librechat.yaml.
+      - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY}
       - GITHUB_PERSONAL_ACCESS_TOKEN=${GITHUB_PERSONAL_ACCESS_TOKEN}
       - AVIATION_STACK_API_KEY=${AVIATION_STACK_API_KEY}
       - BRAVE_API_KEY=${BRAVE_API_KEY}
@@ -811,6 +814,8 @@ services:
     environment:
       - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY}
       - CLI_PROXY_API_KEY=${CLI_PROXY_API_KEY}
+      # For the gpt-* routes in ~/containers/litellm/config.yaml.
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
     volumes:
       - ~/containers/litellm/config.yaml:/app/config.yaml:ro
       - ~/containers/litellm/custom_callbacks.py:/app/custom_callbacks.py:ro
