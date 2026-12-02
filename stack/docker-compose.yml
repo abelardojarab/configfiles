@@ -816,9 +816,18 @@ services:
       - CLI_PROXY_API_KEY=${CLI_PROXY_API_KEY}
       # For the openai-api/* routes in ~/containers/litellm/config.yaml.
       - OPENAI_API_KEY=${OPENAI_API_KEY}
+      # ChatGPT sign-in for the gpt-* and codex-* routes when the client sends
+      # no ChatGPT token of its own (LibreChat does not; Codex does). litellm
+      # refreshes its auth.json (access_token, refresh_token, id_token,
+      # account_id, expires_at), first copied from the tokens of a fresh
+      # `codex login` with CODEX_HOME set to an empty directory: the ChatGPT
+      # workspace blocks litellm's own device-code login, and a separate
+      # login keeps litellm from sharing a refresh token with ~/.codex.
+      - CHATGPT_TOKEN_DIR=/app/chatgpt-auth
     volumes:
       - ~/containers/litellm/config.yaml:/app/config.yaml:ro
       - ~/containers/litellm/custom_callbacks.py:/app/custom_callbacks.py:ro
+      - ~/containers/litellm/chatgpt-auth:/app/chatgpt-auth
     command: ["--config", "/app/config.yaml", "--port", "4000"]
 
   # Wraps a Gemini CLI Code Assist Enterprise OAuth session as an
