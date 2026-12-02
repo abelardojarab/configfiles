@@ -814,7 +814,7 @@ services:
     environment:
       - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY}
       - CLI_PROXY_API_KEY=${CLI_PROXY_API_KEY}
-      # For the gpt-* routes in ~/containers/litellm/config.yaml.
+      # For the openai-api/* routes in ~/containers/litellm/config.yaml.
       - OPENAI_API_KEY=${OPENAI_API_KEY}
     volumes:
       - ~/containers/litellm/config.yaml:/app/config.yaml:ro
