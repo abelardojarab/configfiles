@@ -1000,7 +1000,14 @@ server {
         proxy_pass http://hermes-dashboard/;
 
         sub_filter_types text/html application/javascript text/javascript;
-        sub_filter '"assets/' '"/hermes/assets/';
+        # The bundle's Vite preload helper builds URLs as `/`+"assets/x.js";
+        # point it at /hermes/. Rewriting "assets/ inside the JS made
+        # //hermes/assets/... (host "hermes") and blanked the Chat page.
+        # Hermes prefixes index.html itself (X-Forwarded-Prefix).
+        # The match is the minified helper of the current Hermes build
+        # (v0.21.0). After an upgrade, find it again with:
+        #   grep -o 'function(.){return`/`+.}' web_dist/assets/*.js
+        sub_filter 'function(e){return`/`+e}' 'function(e){return`/hermes/`+e}';
         sub_filter 'url(\'/fonts/' 'url(\'/hermes/fonts/';
         sub_filter 'fetch(\'/auth/' 'fetch(\'/hermes/auth/';
         sub_filter 'href="/auth/' 'href="/hermes/auth/';
