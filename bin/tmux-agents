@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+#
+# tmux-agents -- one tmux session laid out for agentic work.
+#
+#   tmux-agents [DIR]            open (or go to) session "agents" for DIR
+#   tmux-agents capture [PANE]   save PANE's whole history to ~/tmux-captures
+#
+# Windows: orch (claude in DIR), impl (a shell in DIR for a second agent),
+# logs (the model proxies' container logs), gpu (nvtop and btop).
+# orch, logs and gpu run their programs as the pane command and keep the
+# pane on screen when one exits (remain-on-exit), so a crash or a missing
+# container leaves the pane and its exit status (its last output only if
+# tmux read it before the pane died). orch and impl flag the window after
+# 30 s without output (monitor-silence), usually an agent waiting for
+# input. .tmux.conf binds prefix+O and prefix+W to these.
+
+set -u
+
+capture() {
+  local pane=${1:-} dir=$HOME/tmux-captures name file
+  mkdir -p "$dir"
+  name=$(tmux display -p ${pane:+-t "$pane"} '#S-#W' | tr -c 'A-Za-z0-9._\n-' _)
+  file=$dir/$name-$(date +%Y%m%d-%H%M%S).txt
+  tmux capture-pane -J -p -S - ${pane:+-t "$pane"} > "$file"
+  tmux display "Saved $(wc -l < "$file") lines to $file"
+}
+
+if [ "${1:-}" = capture ]; then
+  capture "${2:-}"
+  exit
+fi
+
+dir=$(cd "${1:-$PWD}" && pwd) || exit 1
+client=${2:-}            # set by the prefix+O binding (run-shell has no tty)
+session=agents
+
+# Run CMD in window NAME's first pane. remain-on-exit is set while the
+# pane is still a shell, then CMD replaces it, so a CMD that exits at
+# once (a stopped container, a missing program) stays on screen.
+run_in() {
+  local name=$1 cmd=$2
+  tmux set-window-option -t "$session:$name" remain-on-exit on
+  tmux respawn-pane -k -t "$session:$name" -c "$dir" "$cmd"
+}
+
+if ! tmux has-session -t "=$session" 2>/dev/null; then
+  tmux new-session -d -s "$session" -n orch -c "$dir"
+  run_in orch claude
+  tmux new-window -d -t "$session:" -n impl -c "$dir"
+  tmux new-window -d -t "$session:" -n logs -c "$dir"
+  run_in logs 'docker logs -f -n 50 litellm-claude-proxy'
+  tmux split-window -d -t "$session:logs" -v -c "$dir" \
+    'docker logs -f -n 50 cli-proxy-api'
+  tmux split-window -d -t "$session:logs" -v -c "$dir" \
+    'docker logs -f -n 50 vllm'
+  tmux select-layout -t "$session:logs" even-vertical
+  tmux new-window -d -t "$session:" -n gpu -c "$dir"
+  run_in gpu nvtop
+  tmux split-window -d -t "$session:gpu" -h -c "$dir" btop
+  for w in orch impl; do
+    tmux set-window-option -t "$session:$w" monitor-silence 30
+  done
+  tmux select-window -t "$session:orch"
+fi
+
+if [ -n "${TMUX:-}" ] || [ -n "$client" ]; then
+  tmux switch-client ${client:+-c "$client"} -t "$session"
+else
+  exec tmux attach-session -t "$session"
+fi
