@@ -1011,7 +1011,11 @@ server {
         sub_filter 'url(\'/fonts/' 'url(\'/hermes/fonts/';
         sub_filter 'fetch(\'/auth/' 'fetch(\'/hermes/auth/';
         sub_filter 'href="/auth/' 'href="/hermes/auth/';
-        sub_filter 'window.location.assign((data && data.next) || \'/\');' 'let n = data && data.next; window.location.assign(n === \'/\' ? \'/hermes/\' : (n || \'/hermes/\'));';
+        # Post-login redirect in login_page.py's password form (Hermes
+        # v0.21). nginx strips /hermes/, so a path `next` lacks the prefix:
+        # add it. An absolute URL is the desktop app's loopback callback
+        # (_finish_native_login) and must pass through unchanged.
+        sub_filter 'window.location.assign((data && data.next) || \'/\');' 'let next = (data && data.next) || \'/\'; window.location.assign(next.startsWith(\'/\') ? \'/hermes\' + next : next);';
         sub_filter_once off;
     }
 
