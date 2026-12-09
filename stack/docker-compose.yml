@@ -873,7 +873,8 @@ services:
   # litellm-claude-proxy (same backend the orchestrator/orchestrator-gemini/
   # orchestrator-qwen subagents use), API key in ~/.hermes/.env.
   hermes:
-    # Upstream image plus the opencode and codex CLIs.
+    # Upstream image plus the opencode, codex and Claude Code CLIs,
+    # kubectl and helm.
     build: ./hermes
     image: hermes-agent-tools
     container_name: hermes
@@ -884,7 +885,13 @@ services:
       # Same path as in openhands: the filesystem MCP server's root and the
       # place opencode/codex work in. Not all of $HOME, on purpose.
       - ~/workspace:/home/abelardojara/workspace
+      # The host's admin kubeconfig, for kubectl and helm, as in
+      # code-server. Outside HOME, so kubectl's cache stays writable.
+      - ~/.kube/config:/kube/config:ro
     environment:
+      # terminal.env_passthrough in ~/.hermes/config.yaml passes it on to
+      # terminal commands.
+      - KUBECONFIG=/kube/config
       - HERMES_UID=${HERMES_UID:-10000}
       - HERMES_GID=${HERMES_GID:-10000}
       - HERMES_DASHBOARD=1
