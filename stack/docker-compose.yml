@@ -874,7 +874,7 @@ services:
   # orchestrator-qwen subagents use), API key in ~/.hermes/.env.
   hermes:
     # Upstream image plus the opencode, codex and Claude Code CLIs,
-    # kubectl and helm.
+    # kubectl, helm and the Docker CLI.
     build: ./hermes
     image: hermes-agent-tools
     container_name: hermes
@@ -888,6 +888,9 @@ services:
       # The host's admin kubeconfig, for kubectl and helm, as in
       # code-server. Outside HOME, so kubectl's cache stays writable.
       - ~/.kube/config:/kube/config:ro
+      # Docker control, as in code-server and openhands: the host's
+      # socket, which is root on the host.
+      - /var/run/docker.sock:/var/run/docker.sock
     environment:
       # terminal.env_passthrough in ~/.hermes/config.yaml passes it on to
       # terminal commands.

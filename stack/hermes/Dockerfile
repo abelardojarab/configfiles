@@ -1,8 +1,9 @@
 # Thin wrapper around the upstream Hermes Agent image, adding the coding-agent
 # CLIs that Hermes' bundled skills (autonomous-ai-agents/opencode, /codex)
-# drive through its terminal tool, plus Claude Code, kubectl and helm, as
-# code-server has them. Pinned so a rebuild never changes them silently;
-# bump the versions here on purpose.
+# drive through its terminal tool, plus Claude Code, kubectl, helm and
+# the Docker CLI, as code-server has them. All but the Docker CLI, which
+# tracks Docker's repository as in code-server, are pinned so a rebuild
+# never changes them silently; bump the versions here on purpose.
 #
 # The base is built from the upstream checkout, untouched:
 #   docker build -t hermes-agent-upstream ~/containers/hermes-agent-src
@@ -53,3 +54,32 @@ RUN curl -fsSL -o /tmp/claude \
  && echo "${CLAUDE_SUM}  /tmp/claude" | sha256sum -c - \
  && install -m 0755 /tmp/claude /usr/local/bin/claude \
  && rm -f /tmp/claude
+
+# Docker CLI, Compose and Buildx from Docker's Debian repository, as in
+# code-server, for the host's socket that docker-compose.yml mounts. The
+# key must match Docker's published fingerprint before it is trusted.
+# hermes joins a group with the host's docker GID; s6-setuidgid, which
+# starts Hermes' services as hermes, applies its supplementary groups.
+ARG DOCKER_GID=135
+ARG DOCKER_KEY_FPR=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y gnupg \
+ && install -m 0755 -d /etc/apt/keyrings \
+ && curl -fsSL https://download.docker.com/linux/debian/gpg \
+      -o /tmp/docker.asc \
+ && gpg --show-keys --with-colons /tmp/docker.asc \
+      | grep -q "^fpr:::::::::${DOCKER_KEY_FPR}:" \
+ && mv /tmp/docker.asc /etc/apt/keyrings/docker.asc \
+ && . /etc/os-release \
+ && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc]" \
+      "https://download.docker.com/linux/debian ${VERSION_CODENAME} stable" \
+      > /etc/apt/sources.list.d/docker.list \
+ && apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y \
+      docker-ce-cli docker-compose-plugin docker-buildx-plugin \
+ && rm -rf /var/lib/apt/lists/* \
+ && group=$(getent group "${DOCKER_GID}" | cut -d: -f1) \
+ && if [ -z "$group" ]; then \
+      group=dockerhost; groupadd -g "${DOCKER_GID}" "$group"; \
+    fi \
+ && usermod -aG "$group" hermes
