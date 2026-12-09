@@ -880,6 +880,7 @@ services:
     container_name: hermes
     restart: unless-stopped
     network_mode: host
+    runtime: nvidia
     volumes:
       - ~/.hermes:/opt/data
       # Same path as in openhands: the filesystem MCP server's root and the
@@ -891,7 +892,13 @@ services:
       # Docker control, as in code-server and openhands: the host's
       # socket, which is root on the host.
       - /var/run/docker.sock:/var/run/docker.sock
+      # The host's CUDA toolkit, for nvcc, as in code-server. Not Nsight,
+      # so its ncu and nsys wrappers do not run here.
+      - /usr/local/cuda-12.9:/usr/local/cuda:ro
     environment:
+      # The RTX 4090 only, as in code-server; vLLM holds the two L4s.
+      - NVIDIA_VISIBLE_DEVICES=GPU-5d4daa52-e465-858b-2776-9554de351315
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
       # terminal.env_passthrough in ~/.hermes/config.yaml passes it on to
       # terminal commands.
       - KUBECONFIG=/kube/config

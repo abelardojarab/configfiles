@@ -83,3 +83,10 @@ RUN apt-get update \
       group=dockerhost; groupadd -g "${DOCKER_GID}" "$group"; \
     fi \
  && usermod -aG "$group" hermes
+
+# The host's CUDA toolkit, mounted at /usr/local/cuda by
+# docker-compose.yml as in code-server; last on PATH, as there. Hermes'
+# terminal runs a login shell, whose /etc/profile resets PATH, so
+# profile.d adds it there too.
+ENV PATH=$PATH:/usr/local/cuda/bin
+RUN echo 'PATH="$PATH:/usr/local/cuda/bin"' > /etc/profile.d/cuda.sh
