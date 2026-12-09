@@ -890,6 +890,8 @@ services:
       - HERMES_DASHBOARD=1
       - HERMES_DASHBOARD_HOST=127.0.0.1
       - HERMES_DASHBOARD_NO_OPEN=1
+      # The dashboard's Files page is otherwise locked to /opt/data (~/.hermes).
+      - HERMES_DASHBOARD_FILES_ROOT=/home/abelardojara/workspace
     command: ["gateway", "run"]
 
   open-webui:
