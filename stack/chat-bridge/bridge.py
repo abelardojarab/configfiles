@@ -543,7 +543,9 @@ async def run_discord(client: OpenHandsClient, store: ConversationStore):
 
     @dc.event
     async def on_message(message: "discord.Message"):
-        if message.author == dc.user:
+        # Any bot, not just this one: Hermes shares #general, and answering
+        # its posts makes the two bots reply to each other.
+        if message.author.bot:
             return
         if DISCORD_ALLOWED_CHANNEL_IDS and message.channel.id not in DISCORD_ALLOWED_CHANNEL_IDS:
             log.warning("Discord: dropping message from unlisted channel_id=%s", message.channel.id)
