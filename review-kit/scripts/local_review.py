@@ -19,9 +19,9 @@ brief: message and diff only), and its raw output reaches the main prompt as
 file holding the prompt instead of stdin.
 
 Placeholders in review.md: {{COMMIT}} {{SHORT}} {{BASE}} {{KIT}} {{STACK}}
-{{MESSAGE}} {{DIFF}} {{CLAIMS}} {{LENSES}} {{CHECKS}} {{PREVIOUS}}. verify.md
-takes the same set except {{LENSES}}, {{CHECKS}}, {{CLAIMS}} and
-{{PREVIOUS}}. Every placeholder is
+{{MESSAGE}} {{DIFF}} {{CLAIMS}} {{LENSES}} {{CHECKS}} {{PREVIOUS}} {{MODE}}
+{{DELTA}}. verify.md takes the same set except {{LENSES}}, {{CHECKS}},
+{{CLAIMS}}, {{PREVIOUS}}, {{MODE}} and {{DELTA}}. Every placeholder is
 replaced in one pass, so text inside a diff or a lens file that looks like a
 placeholder stays as it is. {{RULES}} is an older name for {{LENSES}}.
 
@@ -37,9 +37,22 @@ the reports of the stack's current commits. Each report's subject is saved
 next to it in <stateDir>/reviews/<fingerprint>.subject, outside the report,
 so the gate judges the report text as before.
 
+{{DELTA}} holds what changed since the commit the previous report reviewed
+(named in its provenance line): a diff when both versions sit on the same
+parent, else a range-diff. The review is then a local-delta review, else a
+full one ({{MODE}}). FULL=1 reviews every commit whole, without {{PREVIOUS}},
+and replaces a saved report that was not a full review.
+
+Each new report's second line and status line give its mode and round: 1 +
+the commit's earlier reviews since the last version the pre-push hook
+accepted (since its first review, before its first push). With High or
+Medium findings open at round ROUND_CAP or later, the status line says the
+user decides what happens next.
+
 Environment:
   PARALLEL   concurrent reviews (default 2)
   TIMEOUT_S  seconds per reviewer run (default 3600)
+  FULL       1 to review every commit whole
 
 Exit codes:
   0  every commit has a report
@@ -64,6 +77,10 @@ NO_VERIFIER = "(no independent verifier configured)"
 NO_LENSES = "(no lenses directory)"
 NO_CHECKS = "(no checks file)"
 NO_PREVIOUS = "(no earlier review of this commit)"
+NO_DELTA = "(full review: no earlier reviewed version of this commit to diff)"
+# Past this many reviews of a commit since its last push, the user decides on
+# the findings still open: more rounds of fixing rarely close them.
+ROUND_CAP = 7
 REPORT = re.compile(r"^<<<LOCAL_REVIEW_REPORT[ \t]*\n(.*?)\n"
                     r"LOCAL_REVIEW_REPORT>>>[ \t]*$", re.S | re.M)
 PLACEHOLDER = re.compile(r"\{\{([A-Z]+)\}\}")
@@ -102,24 +119,47 @@ def subject_path(report):
     return report[:-len(".md")] + ".subject"
 
 
-def previous_report(state, subject, skip_fps):
-    """Returns the newest saved report for an earlier version of a commit.
-
-    A report matches when its .subject file holds `subject` and its
-    fingerprint is not in `skip_fps` (the stack's current commits). Returns
-    NO_PREVIOUS when none matches.
+def earlier_reports(state, subject, skip_fps):
+    """Returns the saved reports for earlier versions of a commit, oldest
+    first, as (report path, fingerprint): those whose .subject file holds
+    `subject` and whose fingerprint is not in `skip_fps` (the stack's
+    current commits).
     """
-    best, best_time = None, None
+    found = []
     for side in glob.glob(os.path.join(state, "reviews", "*.subject")):
         report = side[:-len(".subject")] + ".md"
         fp = os.path.basename(report)[:-len(".md")]
         if (fp in skip_fps or not os.path.isfile(report)
                 or read_text(side).strip() != subject):
             continue
-        mtime = os.path.getmtime(report)
-        if best_time is None or mtime > best_time:
-            best, best_time = report, mtime
-    return read_text(best).strip() if best else NO_PREVIOUS
+        found.append((os.path.getmtime(report), report, fp))
+    return [(report, fp) for _, report, fp in sorted(found)]
+
+
+def round_number(state, reports):
+    """Returns the round of the next review of a commit: 1 + its `reports`
+    (from earlier_reports) newer than the last version the pre-push hook
+    accepted, or 1 + all of them when none was accepted."""
+    pushed_dir = os.path.join(state, "pushed")
+    pushed = set(os.listdir(pushed_dir)) if os.path.isdir(pushed_dir) else ()
+    last = max((i for i, (_, fp) in enumerate(reports) if fp in pushed),
+               default=-1)
+    return len(reports) - last
+
+
+def delta_since(reviewed, commit):
+    """Returns what changed from the reviewed commit to `commit`: a diff when
+    both have the same parent, else a range-diff; None when git no longer has
+    the reviewed commit or either has no parent."""
+    try:
+        if kit.rev_parse(reviewed + "~1") == kit.rev_parse(commit + "~1"):
+            return kit.range_diff(reviewed, commit)
+        # Both ranges hold one commit, so pair them however much changed.
+        return kit.git("range-diff", "--no-color", "--creation-factor=1000",
+                       "%s~1..%s" % (reviewed, reviewed),
+                       "%s~1..%s" % (commit, commit))
+    except kit.KitError:
+        return None
 
 
 def checks_text(home):
@@ -159,6 +199,9 @@ def review(commit, ctx):
     fp = kit.fingerprint_of(commit)
     path = report_path(ctx["state"], fp)
     problem = kit.saved_report_problem(path, fp)
+    if (problem is None and ctx["full"]
+            and "\n**Mode:** full," not in read_text(path)):
+        problem = "not a full review"
     if problem is None:
         return "up to date (%s)" % path
     if problem != "missing":
@@ -178,6 +221,16 @@ def review(commit, ctx):
         "MESSAGE": msg,
         "DIFF": cut_diff(diff, commit),
     }
+    reports = earlier_reports(ctx["state"], kit.subject(msg),
+                              ctx["stack_fps"])
+    round_no = round_number(ctx["state"], reports)
+    previous, delta = NO_PREVIOUS, None
+    if reports and not ctx["full"]:
+        previous = read_text(reports[-1][0]).strip()
+        reviewed = kit.PROVENANCE_RE.match(previous.splitlines()[0])
+        if reviewed:
+            delta = delta_since(reviewed.group(1), commit)
+    mode = "full" if delta is None else "local-delta"
     claims = NO_VERIFIER
     try:
         if ctx["verify_cmd"]:
@@ -190,9 +243,9 @@ def review(commit, ctx):
             claims = out
         prompt = fill(ctx["review_template"],
                       dict(values, CLAIMS=claims, LENSES=lenses, RULES=lenses,
-                           CHECKS=ctx["checks"], PREVIOUS=previous_report(
-                               ctx["state"], kit.subject(msg),
-                               ctx["stack_fps"])))
+                           CHECKS=ctx["checks"], PREVIOUS=previous,
+                           MODE=mode, DELTA=(NO_DELTA if delta is None
+                                             else cut_diff(delta, commit))))
         code, out, err = run_reviewer(ctx["review_cmd"], prompt, ctx["root"],
                                       ctx["timeout"])
     except subprocess.TimeoutExpired:
@@ -211,14 +264,19 @@ def review(commit, ctx):
         return ("FAILED: no report in the reviewer's output (exit %d%s); "
                 "re-run, never write a report by hand" % (code, why))
     report = found[-1].strip()
-    kit.write_atomic(path, kit.provenance_line(short, fp) + "\n"
-                     + report + "\n")
+    kit.write_atomic(path, "%s\n**Mode:** %s, round %d/%d\n%s\n" % (
+        kit.provenance_line(short, fp), mode, round_no, ROUND_CAP, report))
     kit.write_atomic(subject_path(path), kit.subject(msg) + "\n")
     open_ids = kit.open_findings(report)
-    if open_ids:
-        return "%d open High/Medium (%s) -> %s" % (
-            len(open_ids), ", ".join(open_ids), path)
-    return "clean -> %s" % path
+    status = "round %d/%d, %s" % (round_no, ROUND_CAP, mode)
+    if not open_ids:
+        return "%s: clean -> %s" % (status, path)
+    status += ": %d open High/Medium (%s) -> %s" % (
+        len(open_ids), ", ".join(open_ids), path)
+    if round_no >= ROUND_CAP:
+        status += ("; round cap reached: show the user each open finding with "
+                   "the fix or decline you propose, and let them decide")
+    return status
 
 
 def main(argv):
@@ -235,6 +293,7 @@ def main(argv):
             return 2
         parallel = max(1, int(os.environ.get("PARALLEL", "2")))
         timeout = int(os.environ.get("TIMEOUT_S", "3600"))
+        full = os.environ.get("FULL") == "1"
         top = kit.root()
         base_commit = kit.merge_base(kit.resolve_base(args.base))
         commits = kit.stack_commits(base_commit)
@@ -249,6 +308,7 @@ def main(argv):
             "base": base_commit,
             "state": kit.state_dir(),
             "timeout": timeout,
+            "full": full,
             "review_cmd": review_cmd,
             "verify_cmd": verify_cmd,
             "review_template": read_text(

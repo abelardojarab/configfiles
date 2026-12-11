@@ -72,9 +72,12 @@ trailers excluded: cut what the diff already says and collapse evidence and
 diagrams (`change_hygiene.md` §3).
 
 Every failure is fixed, then the gate is re-run until it exits 0, except that
-after 7 AI review rounds on one commit that still leave a High or Medium
-finding open, the agent stops and asks the user (`AGENTS.md`, "Before
-pushing"). Never pass `--no-verify` to get around a hook.
+with a High or Medium finding still open after round 7 of a commit's AI
+review (counted since the commit was last pushed, as
+`scripts/local_review.py` prints it), the agent stops and asks the user
+(`AGENTS.md`, "Before pushing"). A re-review reads the previous report and
+what changed since the version it reviewed; `FULL=1` reviews each commit
+whole. Never pass `--no-verify` to get around a hook.
 
 ## 2. Never hand-write a local review
 

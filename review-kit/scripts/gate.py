@@ -30,8 +30,10 @@ accepts for 7 days while the commits keep their fingerprints.
 With --check-push it reads git's pre-push lines on stdin and accepts the
 push only when one stamp younger than 7 days holds the fingerprint of every
 commit being pushed, and every such commit's message still passes the
-commit message rules. The commits being pushed are the ones no remote has
-yet, so history fetched from one remote can be pushed to another. In a
+commit message rules; it then records each fingerprint in
+<stateDir>/pushed/, where local_review.py starts counting review rounds.
+The commits being pushed are the ones no remote has yet, so history
+fetched from one remote can be pushed to another. In a
 repository with no remote-tracking branch at all, the base branch's own
 commits are not checked: before the first push there is nothing to measure
 a stack from.
@@ -669,6 +671,9 @@ def check_push(remote_name, stdin_text):
     covered = any(wanted <= set((s.get("commits") or {}).values())
                   for s in stamps)
     if covered and not msg_problems:
+        # local_review.py counts review rounds from the last pushed version.
+        for fp in wanted:
+            kit.write_atomic(os.path.join(state, "pushed", fp), "")
         return 0
     stamped = set()
     for stamp in stamps:

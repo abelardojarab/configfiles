@@ -943,7 +943,7 @@ class LocalReviewTest(KitTestCase):
         self.write_home("prompts/review.md",
                         "Review {{SHORT}} on {{BASE}}.\n{{STACK}}\n"
                         "{{MESSAGE}}\n{{CLAIMS}}\n{{LENSES}}\n{{CHECKS}}\n"
-                        "{{PREVIOUS}}\n{{DIFF}}\n")
+                        "{{PREVIOUS}}\n{{DIFF}}\n{{MODE}}\n{{DELTA}}\n")
         self.write_home("prompts/verify.md", "Verify {{SHORT}}.\n{{DIFF}}\n")
         os.environ["REVIEWKIT_HOME"] = self.home
         self.repo.git("config", "reviewkit.reviewCmd",
@@ -1040,6 +1040,60 @@ class LocalReviewTest(KitTestCase):
         seen = self.last_prompt()
         self.assertIn("(no earlier review of this commit)", seen)
         self.assertNotIn("the notes miss a fix", seen)
+
+    def review_status(self, notes, env=None):
+        self.repo.commit(CLEAN_MESSAGE, {"notes.txt": notes}, amend=True)
+        proc = self.repo.run("local_review.py", env=env)
+        self.assertExit(proc, 0)
+        return proc.stdout
+
+    def test_rereview_is_a_local_delta_with_its_round(self):
+        self.review_with_open_finding()
+        self.assertIn("full review: no earlier", self.last_prompt())
+        out = self.review_status("all fixes\n")
+        self.assertIn("round 2/7, local-delta: 1 open", out)
+        self.assertNotIn("round cap", out)
+        self.assertIn("-fixes\n+all fixes", self.last_prompt())
+        with open(self.report_path()) as handle:
+            self.assertEqual(handle.read().splitlines()[1],
+                             "**Mode:** local-delta, round 2/7")
+
+    def test_rebased_rereview_gets_a_range_diff(self):
+        self.review_with_open_finding()
+        self.repo.git("checkout", "-q", "main")
+        self.repo.commit("Add the changelog\n", {"CHANGES.txt": "one\n"})
+        self.repo.git("checkout", "-q", "feature")
+        self.repo.git("rebase", "-q", "main")
+        self.review_status("all fixes\n")
+        self.assertRegex(self.last_prompt(), r"1: +[0-9a-f]+ ! 1: +[0-9a-f]+ "
+                         "Add release notes")
+
+    def test_full_reviews_whole_and_replaces_a_delta_report(self):
+        self.review_with_open_finding()
+        self.review_status("all fixes\n")
+        # A re-review of the same version replaces its report: no new round.
+        self.assertIn("round 2/7, full", self.review_status(
+            "all fixes\n", env={"FULL": "1"}))
+        self.assertIn("(no earlier review of this commit)", self.last_prompt())
+        self.assertIn("up to date", self.review_status(
+            "all fixes\n", env={"FULL": "1"}))
+
+    def test_round_cap_and_a_push_starting_the_count_again(self):
+        self.set_report("## Findings\n### M1 — the notes miss a fix\n"
+                        + PAD * 4)
+        outs = [self.review_status("fix %d\n" % round_no)
+                for round_no in range(1, 8)]
+        self.assertNotIn("round cap", outs[5])
+        self.assertIn("round 7/7, local-delta: 1 open", outs[6])
+        self.assertIn("round cap reached", outs[6])
+        self.set_report("## Findings\nNone.\n\n" + PAD * 4)
+        self.review_status("fix 8\n")
+        self.assertExit(self.repo.run("gate.py"), 0)
+        line = "refs/heads/feature %s refs/heads/feature %s\n" % (
+            self.repo.head(), ZERO)
+        self.assertExit(self.repo.run("gate.py", "--check-push", "origin",
+                                      "unused", input_text=line), 0)
+        self.assertIn("round 1/7", self.review_status("fix 9\n"))
 
     def test_short_declined_reason_blocks(self):
         self.set_report("## Summary\n" + PAD * 4
