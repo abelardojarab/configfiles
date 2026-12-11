@@ -7,7 +7,8 @@ Usage:
 
 Without --check-push it checks the stack merge-base(B, HEAD)..HEAD (B
 defaults to reviewkit.base) and prints one `######## <name>` section per
-check: a clean work tree, the commit message rules, the truth audit (flags
+check: a clean work tree, the commit message rules, top-level Python names
+defined twice in a touched file, the truth audit (flags
 may be overridden in <stateDir>/truth_overrides/<fingerprint>.txt with lines
 `<exact flag line> :: <reason of 20+ characters>`), unused
 proto enum values, stack churn, reads through a C++ map's operator[],
@@ -40,6 +41,7 @@ Exit codes:
   2  the stack is empty or could not be read
 """
 import argparse
+import ast
 import fnmatch
 import hashlib
 import json
@@ -115,6 +117,31 @@ def added_proto_enums(diff):
                             and not value.group(1).endswith("_UNSPECIFIED")):
                         out.append((new, enum_name or "", value.group(1)))
     return out
+
+
+def duplicate_definitions(text):
+    """Returns (name, [line, ...]) for each top-level def, class or ALL_CAPS
+    constant a Python module defines more than once. Python keeps the last
+    binding, so an edit to an earlier copy silently does nothing."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return []
+    seen = {}
+    for node in tree.body:
+        names = []
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef,
+                             ast.ClassDef)):
+            names = [node.name]
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = (node.targets if isinstance(node, ast.Assign)
+                       else [node.target])
+            names = [target.id for target in targets
+                     if isinstance(target, ast.Name)
+                     and re.fullmatch(r"_?[A-Z][A-Z0-9_]*", target.id)]
+        for name in names:
+            seen.setdefault(name, []).append(node.lineno)
+    return [(name, lines) for name, lines in seen.items() if len(lines) > 1]
 
 
 def has_real_use(value_name, files_text):
@@ -421,6 +448,18 @@ def run_gate(base_arg):
                 "\n".join(word_warnings) or "ok")
 
         files = kit.changed_files(base_commit, head_start)
+        duplicates = []
+        for path in files:
+            if not path.endswith(".py"):
+                continue
+            for name, lines in duplicate_definitions(
+                    kit.file_text(head_start, path) or ""):
+                duplicates.append(
+                    "%s defines %s at lines %s; Python keeps the last, so an "
+                    "edit to an earlier copy does nothing: keep one"
+                    % (path, name, ", ".join(str(line) for line in lines)))
+        section("Python duplicate definitions", "\n".join(duplicates) or "ok")
+        failures += duplicates
         code_files = {}
         for path in files:
             if (path.endswith(".proto") or kit.is_markdown(path)

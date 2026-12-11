@@ -37,6 +37,9 @@ their current form. The gate fails on any of:
   exist, a commit reference that does not exist or is unmerged and not called
   pending, a `knob = value` claim that is not in the tree, a duplicated
   paragraph.
+* In Python: a top-level `def`, `class` or ALL_CAPS constant defined twice
+  in a file the stack touches. Python keeps the last binding, so an edit to
+  an earlier copy does nothing.
 * In protobuf projects: a `.proto` enum value the commit adds that the
   stack's non-test code uses nowhere, or only in `==`/`!=` comparisons and
   `case` labels: a dead enum value (`lenses/protobuf/protobuf.md`).

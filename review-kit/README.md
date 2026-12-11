@@ -78,7 +78,7 @@ the merge base with the mainline and `HEAD`.
 | `truth_audit.py [REV]` | Names in source-code comments and in the message that exist nowhere in the code, commit references that do not exist or are unmerged, `knob = value` claims that are not in the tree, duplicated paragraphs. Lines of prose files (Markdown, YAML, TOML, Dockerfiles) only reach the checklist. Then prints every added sentence as a checklist to verify by hand. |
 | `stack_churn.py` | Lines a commit removes that an earlier commit of the same stack added. |
 | `local_review.py` | Runs the configured AI reviewer on each commit and saves its report. |
-| `gate.py` | All of the above for the whole stack, plus the hard size limit, dead enum values, the configured linters and analyzers, and the review reports. Exit 0 records a pass. |
+| `gate.py` | All of the above for the whole stack, plus the hard size limit, top-level Python names defined twice, dead enum values, the configured linters and analyzers, and the review reports. Exit 0 records a pass. |
 | `commit_msg.py FILE` | The commit message rules. In a Linux kernel tree, with `forbidMessage` at its default, only a `Signed-off-by`, `Co-developed-by` or `Co-authored-by` naming an AI tool is blocked, since the kernel asks for tool use to be disclosed in the changelog. |
 | `llm_chat.py --model M [--fallback M2] [--base-url URL] [--key-env VAR] [--env-file PATH]` | Sends stdin (or `--prompt-file`) to an OpenAI-compatible endpoint and prints the reply: a ready-made `reviewCmd` or `verifyCmd` for a litellm proxy, vLLM, Ollama or a hosted API. Retries once on the fallback model after a 429, 5xx or timeout. |
 

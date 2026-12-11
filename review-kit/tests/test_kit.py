@@ -816,6 +816,38 @@ class GateTest(KitTestCase):
             "}\n")}, amend=True)
         self.assertExit(self.gate(), 0)
 
+    def test_python_name_defined_twice_fails(self):
+        # Lowercase module variables may be rebound; a syntax error is left
+        # to the linters; an untouched or non-Python file is not read.
+        self.repo.commit(CLEAN_MESSAGE, {"old.py": "A = 1\nA = 2\n"})
+        self.feature()
+        self.repo.commit(CLEAN_MESSAGE, {"lib.py": textwrap.dedent("""\
+            LIMIT = 1
+            x = 1
+            x = 2
+            WAIT: int = 5
+            class Box:
+                pass
+            def run():
+                pass
+            LIMIT = 3
+            WAIT: int = 6
+            class Box:
+                pass
+            async def run():
+                return 1
+            def stop():
+                pass
+            """), "broken.py": "def (:\n", "notes.txt": "A = 1\nA = 2\n"})
+        proc = self.gate()
+        self.assertExit(proc, 1)
+        found = proc.stdout.split("######## Python duplicate definitions\n")[1]
+        found = found.split("\n\n")[0].splitlines()
+        self.assertEqual([line.split(";")[0] for line in found], [
+            "lib.py defines LIMIT at lines 1, 9", "lib.py defines WAIT at "
+            "lines 4, 10", "lib.py defines Box at lines 5, 11",
+            "lib.py defines run at lines 7, 13"])
+
     def test_unused_proto_enum_value_fails_and_real_use_passes(self):
         proto = ("syntax = \"proto3\";\n\nenum OrderState {\n"
                  "  ORDER_STATE_UNSPECIFIED = 0;\n  ORDER_STATE_OPEN = 1;\n")
