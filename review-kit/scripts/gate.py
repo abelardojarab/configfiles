@@ -20,8 +20,8 @@ for each commit over reviewkit.maxLines changed lines (a soft ceiling; off
 when it is 0), a warning for each commit
 whose message has more than reviewkit.maxWords words above its first
 <details> block (off when it is 0), and a warning for each commit that
-touches reviewkit.impactPaths without a Production impact block or a
-"Production impact: none (" line, are printed without failing. On a
+touches reviewkit.impactPaths without a collapsed Production impact block,
+are printed without failing. On a
 pass it writes a stamp to <stateDir>/gate_pass/ that the pre-push check
 accepts for 7 days while the commits keep their fingerprints.
 
@@ -224,16 +224,17 @@ def run_commands(top, files, added, failures):
                                 % (command, code))
 
 
-_IMPACT_BLOCK = re.compile(r"<summary>\s*Production impact\s*</summary>"
-                           r"|^Production impact: none \(", re.I | re.M)
+_IMPACT_BLOCK = re.compile(r"<summary>\s*Production impact\s*</summary>",
+                           re.I)
 
 
 def _missing_impact(commits):
     """Returns (commit, matching files) for each commit lacking an impact note.
 
     A commit lacks one when it touches a file whose name matches a glob of
-    reviewkit.impactPaths and its message has neither a Production impact
-    block nor a `Production impact: none (` line. An empty setting lists none.
+    reviewkit.impactPaths and its message has no Production impact block. A
+    one-line "Production impact: none" does not count: a change with none
+    says why in the block. An empty setting lists none.
     """
     globs = [pattern.strip()
              for pattern in kit.config("impactPaths").split(",")
@@ -486,7 +487,7 @@ def run_gate(base_arg):
 
         body = "\n".join(
             "WARNING (not blocking): %s touches %s and has no 'Production "
-            "impact' block or 'Production impact: none (<why>)' line "
+            "impact' block (a change with none says why in it) "
             "(lenses/common/change_hygiene.md section 3)"
             % (commit[:12], ", ".join(touched))
             for commit, touched in _missing_impact(commits))

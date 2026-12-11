@@ -174,12 +174,14 @@ The step order around pushing is in `lenses/common/gates.md`; the gate itself is
   - Rollback: the revert command plus any state a revert does not undo
     (records written, capacity moved, traffic already served) and what to do
     first.
-  - A test-only or doc-only change writes one line instead:
-    "Production impact: none (<why>)."
+  - A test-only or doc-only change still uses the collapsed block, with one
+    row saying why its impact is none (`| Blast radius | None: docs only,
+    no code or configuration change. |`), never a bare "Production impact:
+    none" line.
   - Check every cell like any other sentence: rollout stages come from the
     file that defines them, not from memory.
   - `scripts/gate.py` warns when a commit adds, changes or deletes a file
-    matching `reviewkit.impactPaths` and has neither form.
+    matching `reviewkit.impactPaths` and has no such block.
 - Show the result where the user sees it. A change that reaches a UI (a
   dashboard, a web page, a rendered table) includes a screenshot of the new
   or changed view, captured from a local or test server running the change,

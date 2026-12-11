@@ -618,19 +618,19 @@ class GateTest(KitTestCase):
         self.assertIn("touches deploy/app.yaml and has no 'Production "
                       "impact' block", proc.stdout)
 
-    def test_impact_block_or_none_line_silences_the_warning(self):
+    def test_impact_block_silences_the_warning_and_a_none_line_does_not(self):
         self.feature()
-        self.repo.commit(CLEAN_MESSAGE.rstrip("\n") + "\n\n<details>\n\n"
-                         "<summary>Production impact</summary>\n\n"
-                         "</details>\n", {"deploy/app.yaml": "replicas: 3\n"})
-        self.repo.commit(CLEAN_MESSAGE.rstrip("\n") + "\n\nProduction "
-                         "impact: none (comment only).\n",
-                         {"deploy/app.yaml": "replicas: 3  # pods\n"})
+        first = self.repo.commit(
+            CLEAN_MESSAGE.rstrip("\n") + "\n\n<details>\n\n<summary>"
+            "Production impact</summary>\n\n</details>\n",
+            {"deploy/app.yaml": "replicas: 3\n"})
+        second = self.repo.commit(
+            CLEAN_MESSAGE.rstrip("\n") + "\n\nProduction impact: none "
+            "(comment only).\n", {"deploy/app.yaml": "replicas: 3  # pods\n"})
         proc = self.gate()
         self.assertExit(proc, 0)
-        self.assertNotIn("WARNING (not blocking)", proc.stdout)
-        self.assertIn("######## Production impact (not blocking)\nok",
-                      proc.stdout)
+        self.assertIn("%s touches deploy/app.yaml" % second[:12], proc.stdout)
+        self.assertNotIn("%s touches" % first[:12], proc.stdout)
 
     def test_doc_commit_beside_a_config_commit_with_block_does_not_warn(self):
         # Only the commit that touches the config file needs the block.
