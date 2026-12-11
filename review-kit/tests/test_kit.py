@@ -516,6 +516,30 @@ class GateTest(KitTestCase):
                          amend=True)
         self.assertExit(self.gate(env={"REVIEWKIT_HARD_MAX_LINES": "0"}), 0)
 
+    def test_tests_over_twice_the_code_fail_and_twice_passes(self):
+        # Markdown does not count as code.
+        self.feature()
+        files = {"app.py": numbered(5), "README.md": numbered(30),
+                 "tests/test_app.py": numbered(11)}
+        self.repo.commit(CLEAN_MESSAGE, files)
+        proc = self.gate()
+        self.assertExit(proc, 1)
+        self.assertIn("11 test lines vs 5 code lines (limit 2x)", proc.stdout)
+        files["tests/test_app.py"] = numbered(10)
+        self.repo.commit(CLEAN_MESSAGE, files, amend=True)
+        self.assertExit(self.gate(), 0)
+
+    def test_test_only_golden_and_zero_ratio_pass(self):
+        self.feature()
+        self.repo.commit(CLEAN_MESSAGE, {"tests/test_app.py": numbered(9)})
+        self.repo.commit("Regenerate the golden output of the report\n",
+                         {"app.py": "x = 1\n", "tests/a.golden": numbered(9)})
+        self.assertExit(self.gate(), 0)
+        self.repo.commit(CLEAN_MESSAGE, {"b.py": "y = 2\n",
+                                         "tests/test_b.py": numbered(9)})
+        self.assertExit(self.gate(), 1)
+        self.assertExit(self.gate(env={"REVIEWKIT_MAX_TEST_RATIO": "0"}), 0)
+
     def test_long_message_prose_warns_not_block(self):
         self.feature()
         words = ["w%d" % i for i in range(150)]

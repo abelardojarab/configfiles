@@ -36,6 +36,10 @@ The step order around pushing is in `lenses/common/gates.md`; the gate itself is
   change stays whole. Well past ~200 lines a split is expected, except for a
   pure move or a generated or golden-file update, which say so in the first
   line of the description.
+- Test lines stay at most twice the code lines of the change
+  (`reviewkit.maxTestRatio`; Markdown is not code, and a test-only change
+  is exempt). Over it, cut duplicate cases first, keeping the ones a mutation
+  check needs.
 - Cut a feature into these slices:
   1. A schema-only change (the schema plus 3-6 line comments for config
      authors).

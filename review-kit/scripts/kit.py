@@ -71,6 +71,7 @@ DEFAULTS = {
     "base": "auto",
     "maxLines": "150",
     "hardMaxLines": "300",
+    "maxTestRatio": "2",
     "maxWords": "150",
     "maxCols": "80",
     "churnLimit": "5",

@@ -29,6 +29,10 @@ their current form. The gate fails on any of:
   deleted, 300 by default; 0 turns the limit off), unless its subject says
   pure move or golden or its message has a `Size:` line giving the reviewer
   the reason it stays whole (`change_hygiene.md` §1).
+* A commit whose test lines exceed `reviewkit.maxTestRatio` times its code
+  lines (2 by default; Markdown is not code, and a test-only commit is
+  exempt): cut duplicate cases first, keeping the ones a mutation check
+  needs (`change_hygiene.md` §1).
 * A truth-audit flag (`scripts/truth_audit.py`): a named symbol that does not
   exist, a commit reference that does not exist or is unmerged and not called
   pending, a `knob = value` claim that is not in the tree, a duplicated

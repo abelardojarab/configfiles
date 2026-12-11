@@ -14,8 +14,10 @@ proto enum values, stack churn, reads through a C++ map's operator[],
 lintCmd and tidyCmd, when reviewCmd is set the saved AI review reports, and
 a commit over reviewkit.hardMaxLines changed lines (off when it is 0) whose
 subject does not say pure move or golden and whose message has no `Size:`
-line. The code-quality sweep, a warning for each commit over reviewkit.maxLines
-changed lines (a soft ceiling; off when it is 0), a warning for each commit
+line, or whose test lines exceed reviewkit.maxTestRatio times its other
+non-Markdown lines (off when it is 0). The code-quality sweep, a warning
+for each commit over reviewkit.maxLines changed lines (a soft ceiling; off
+when it is 0), a warning for each commit
 whose message has more than reviewkit.maxWords words above its first
 <details> block (off when it is 0), and a warning for each commit that
 touches reviewkit.impactPaths without a Production impact block or a
@@ -246,6 +248,20 @@ def _missing_impact(commits):
     return lacking
 
 
+def test_and_code_lines(diff):
+    """Returns (test lines, code lines) a diff changes, added plus deleted:
+    lines of test files, and lines of every other file but Markdown."""
+    tests = code = 0
+    for old, new, hunks in kit.sections(diff):
+        count = sum(1 for hunk in hunks for line in hunk[4]
+                    if line.startswith(("+", "-")))
+        if kit.is_test_path(new or old or ""):
+            tests += count
+        elif not kit.is_markdown(new or old or ""):
+            code += count
+    return tests, code
+
+
 def _prose_words(message):
     """Returns the words of a commit message above its first <details> block,
     trailers left out: what a reviewer reads before the collapsed evidence."""
@@ -292,6 +308,7 @@ def run_gate(base_arg):
         commits = kit.stack_commits(base_commit, head_start)
         max_lines = kit.config_int("maxLines")
         hard_max_lines = kit.config_int("hardMaxLines")
+        max_test_ratio = kit.config_int("maxTestRatio")
         max_words = kit.config_int("maxWords")
         max_cols = kit.config_int("maxCols")
         churn_limit = kit.config_int("churnLimit")
@@ -377,6 +394,14 @@ def run_gate(base_arg):
                     "'Size:' line to the message telling the reviewer why it "
                     "stays whole (lenses/common/change_hygiene.md section 1)"
                     % (short, size, hard_max_lines))
+            tests, code = test_and_code_lines(diff)
+            if (max_test_ratio > 0 and code and tests > max_test_ratio * code
+                    and not kit.MOVE_ONLY.search(kit.subject(msg))):
+                failures.append(
+                    "%s: %d test lines vs %d code lines (limit %dx): cut "
+                    "duplicate cases, keeping the ones a mutation check needs "
+                    "(lenses/common/change_hygiene.md section 1)"
+                    % (short, tests, code, max_test_ratio))
             words = _prose_words(msg)
             if max_words > 0 and words > max_words:
                 word_warnings.append(
