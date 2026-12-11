@@ -82,7 +82,10 @@ new class of finding here, so every reviewer runs the same list.
     `header.split(' ')[0]`, a join on keys cut from rendered output): Medium.
     The producing layer decides and passes the result; the consumer renders
     it. Also Medium: a structured value printed into a string and parsed
-    back, and one term decided in two places or two languages.
+    back, one term decided in two places or two languages, and a sync guard
+    (a "keep in sync" marker the tooling checks) whose job is to keep a text
+    format and its parser in step: when someone changes the text, the
+    feature silently disappears and only the guard stands in the way.
 16. Fix the producer, not the consumer (`lenses/common/design.md` §2). Every
     branch the change adds to recover from or compensate for a bad input
     (handling A by producing B): name where A is produced and whether sibling
