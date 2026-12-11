@@ -32,7 +32,10 @@ instead of picking one silently.
 
 - One problem per commit, each commit a final state that no later commit of
   the stack undoes. Aim to stay under `reviewkit.maxLines` changed lines (150
-  unless the repository sets otherwise): a soft ceiling, not a hard limit.
+  unless the repository sets otherwise): a soft ceiling. Over
+  `reviewkit.hardMaxLines` (300) the gate fails unless the subject says pure
+  move or golden or the message has a `Size:` line saying why the commit
+  stays whole.
 - Run `review-kit/scripts/cq_sweep.py` on each commit and fix what it
   prints.
 - When a request conflicts with these rules or a lens, say so and

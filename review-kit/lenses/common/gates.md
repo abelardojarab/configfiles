@@ -25,6 +25,10 @@ their current form. The gate fails on any of:
   other than what is pushed.
 * A commit message with authorship attribution to an AI or a tool, a
   duplicated paragraph, an empty subject, or a missing required trailer.
+* A commit over `reviewkit.hardMaxLines` changed lines (added plus
+  deleted, 300 by default; 0 turns the limit off), unless its subject says
+  pure move or golden or its message has a `Size:` line giving the reviewer
+  the reason it stays whole (`change_hygiene.md` §1).
 * A truth-audit flag (`scripts/truth_audit.py`): a named symbol that does not
   exist, a commit reference that does not exist or is unmerged and not called
   pending, a `knob = value` claim that is not in the tree, a duplicated
@@ -51,7 +55,7 @@ their current form. The gate fails on any of:
 It also warns, without failing, on a commit over `reviewkit.maxLines`
 changed lines (added plus deleted, 150 by default; 0 turns the warning off
 for repositories that take large commits), unless its subject says pure move
-or golden. 150 is a soft ceiling to stay under, not a hard limit: a
+or golden. 150 is a soft ceiling below the hard limit above: a
 single-problem commit may go over it (`change_hygiene.md` §1). It also warns
 on a commit whose message has more than `reviewkit.maxWords` words (150 by
 default; 0 turns the warning off) above its first `<details>` block,

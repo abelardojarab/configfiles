@@ -23,7 +23,10 @@ The step order around pushing is in `lenses/common/gates.md`; the gate itself is
   it and how to migrate.
 - Aim to keep every change under 150 changed lines (added plus deleted,
   tests included, as `scripts/cq_sweep.py` counts them; a modified line
-  counts twice). It is a soft ceiling, not a hard limit. Get under it by
+  counts twice). It is a soft ceiling. The hard limit is 300
+  (`reviewkit.hardMaxLines`): the gate fails a larger change unless its
+  first line says pure move or golden, or its description has a `Size:`
+  line giving the reviewer the reason it stays whole. Get under 150 by
   keeping the change tight (no speculative code, test scaffolding no larger
   than the logic, a pure refactor or a schema change in its own change), not
   by cutting one problem in half. Going over it is a prompt to ask "is this

@@ -36,10 +36,11 @@ read it as a whole and reject one whose changes replace each other.
   bottom change's parent to the top change). A change that hides or re-parses
   an earlier change's output without touching its lines shows up only there.
 - Small and final together. Aim to stay under 150 lines; it is a soft
-  ceiling, not a hard limit. If the only cut under it leaves a state a later
-  change replaces, cut along a layer (§3) or a complete feature instead. If
-  no cut gives both, keep the final-state change whole and tell the user it
-  is over 150 and why.
+  ceiling below the gate's 300-line limit. If the only cut under it leaves a
+  state a later change replaces, cut along a layer (§3) or a complete
+  feature instead. If no cut gives both, keep the final-state change whole and tell the user it
+  is over 150 and why; over 300, its `Size:` line says why
+  (`change_hygiene.md` §1).
 
 ## 2. One layer decides; the others display
 

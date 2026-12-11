@@ -11,8 +11,10 @@ check: a clean work tree, the commit message rules, the truth audit (flags
 may be overridden in <stateDir>/truth_overrides/<fingerprint>.txt with lines
 `<exact flag line> :: <reason of 20+ characters>`), unused
 proto enum values, stack churn, reads through a C++ map's operator[],
-lintCmd and tidyCmd, and, when reviewCmd is set, the saved AI review reports.
-The code-quality sweep, a warning for each commit over reviewkit.maxLines
+lintCmd and tidyCmd, when reviewCmd is set the saved AI review reports, and
+a commit over reviewkit.hardMaxLines changed lines (off when it is 0) whose
+subject does not say pure move or golden and whose message has no `Size:`
+line. The code-quality sweep, a warning for each commit over reviewkit.maxLines
 changed lines (a soft ceiling; off when it is 0), a warning for each commit
 whose message has more than reviewkit.maxWords words above its first
 <details> block (off when it is 0), and a warning for each commit that
@@ -56,6 +58,7 @@ STAMP_MAX_AGE_S = 7 * 24 * 3600
 ZERO_HASH = re.compile(r"^0+$")
 TIDY_FINDING = re.compile(r"^(.+?):(\d+):(\d+):", re.M)
 QUALIFIED = re.compile(r"\b([A-Z]\w*::[A-Za-z_]\w+)\b")
+SIZE_LINE = re.compile(r"^[ \t]*Size:[ \t]*\S", re.M)
 
 
 def section(name, body):
@@ -288,6 +291,7 @@ def run_gate(base_arg):
         head_start = kit.rev_parse("HEAD")
         commits = kit.stack_commits(base_commit, head_start)
         max_lines = kit.config_int("maxLines")
+        hard_max_lines = kit.config_int("hardMaxLines")
         max_words = kit.config_int("maxWords")
         max_cols = kit.config_int("maxCols")
         churn_limit = kit.config_int("churnLimit")
@@ -365,6 +369,14 @@ def run_gate(base_arg):
                     "ceiling %d): check it is one problem "
                     "(lenses/common/change_hygiene.md section 1)"
                     % (short, size, max_lines))
+            if (hard_max_lines > 0 and size > hard_max_lines
+                    and not kit.MOVE_ONLY.search(kit.subject(msg))
+                    and not SIZE_LINE.search(msg)):
+                failures.append(
+                    "%s: %d changed lines (limit %d): split it, or add a "
+                    "'Size:' line to the message telling the reviewer why it "
+                    "stays whole (lenses/common/change_hygiene.md section 1)"
+                    % (short, size, hard_max_lines))
             words = _prose_words(msg)
             if max_words > 0 and words > max_words:
                 word_warnings.append(

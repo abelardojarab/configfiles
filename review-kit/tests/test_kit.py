@@ -476,13 +476,45 @@ class GateTest(KitTestCase):
 
     def test_max_lines_zero_disables_the_size_check(self):
         self.feature()
-        self.repo.commit(CLEAN_MESSAGE, {"notes.txt": numbered(400)})
+        self.repo.commit(CLEAN_MESSAGE, {"notes.txt": numbered(250)})
         proc = self.gate(env={"REVIEWKIT_MAX_LINES": "0"})
         self.assertExit(proc, 0)
         self.assertNotIn("changed lines (soft ceiling", proc.stdout)
         proc = self.repo.run("cq_sweep.py", "--commit", "HEAD",
                              env={"REVIEWKIT_MAX_LINES": "0"})
         self.assertNotIn("maxLines", proc.stdout)
+
+    def test_over_the_hard_limit_fails_without_a_size_line(self):
+        self.feature()
+        self.repo.commit(CLEAN_MESSAGE, {"notes.txt": numbered(301)})
+        proc = self.gate()
+        self.assertExit(proc, 1)
+        self.assertIn("301 changed lines (limit 300): split it, or add a "
+                      "'Size:' line", proc.stdout)
+
+    def test_at_the_hard_limit_passes(self):
+        self.feature()
+        self.repo.commit(CLEAN_MESSAGE, {"notes.txt": numbered(300)})
+        self.assertExit(self.gate(), 0)
+
+    def test_size_line_or_golden_subject_passes_the_hard_limit(self):
+        self.feature()
+        self.repo.commit(CLEAN_MESSAGE.rstrip("\n") + "\n\nSize: one table, "
+                         "split rows would not parse.\n",
+                         {"notes.txt": numbered(301)})
+        self.repo.commit("Regenerate the golden output of the report\n",
+                         {"report.golden": numbered(301, "row")})
+        self.assertExit(self.gate(), 0)
+
+    def test_hard_max_lines_setting_is_read_and_zero_disables_it(self):
+        self.feature()
+        self.repo.commit(CLEAN_MESSAGE, {"notes.txt": numbered(20)})
+        proc = self.gate(env={"REVIEWKIT_HARD_MAX_LINES": "10"})
+        self.assertExit(proc, 1)
+        self.assertIn("20 changed lines (limit 10)", proc.stdout)
+        self.repo.commit(CLEAN_MESSAGE, {"notes.txt": numbered(400)},
+                         amend=True)
+        self.assertExit(self.gate(env={"REVIEWKIT_HARD_MAX_LINES": "0"}), 0)
 
     def test_long_message_prose_warns_not_block(self):
         self.feature()

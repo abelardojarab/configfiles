@@ -70,6 +70,7 @@ KERNEL_FORBID_MESSAGE = (
 DEFAULTS = {
     "base": "auto",
     "maxLines": "150",
+    "hardMaxLines": "300",
     "maxWords": "150",
     "maxCols": "80",
     "churnLimit": "5",
