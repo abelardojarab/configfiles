@@ -102,6 +102,13 @@ What a reviewer checks in the design of production code: what to expose, which b
   every demand or capacity comparison against it: read the value captured
   at the start of the run, or recompute it over the entities that held
   before the pass.
+- Enforce a caller's or a command line's precondition in code, not only in
+  a docstring. When you find yourself writing "callers must not also pass X
+  in Y" or "do not list X in both `--a` and `--b`" to prevent a bug, reject
+  the overlap or normalize it (deduplicate, strip) in code instead. Users
+  pass redundant flags at a command line as a matter of course, so a comment
+  there prevents nothing: a file listed in two flags can still break the
+  handling that assumed it is listed in one.
 - A `case` whose whole body is a fatal-in-debug log plus a fallback is a dead
   branch (`lenses/cpp/cpp.md` §3).
 - Write a production-reachability proof for every behavior change. Test
