@@ -59,6 +59,10 @@ review-kit/scripts/gate.py
   propose, and go on only as the user decides. A decline the user chose
   says so in its reason ("user decided: ..."). The next push starts the
   count again.
+- Before asking for review of a stack of more than one commit, run
+  `FULL=1 review-kit/scripts/local_review.py` and then
+  `review-kit/scripts/stack_audit.py`, and fix or decline what the audit reports
+  (`common/stack_shape.md` §4).
 - Verify every sentence of the checklist the truth audit prints, then run
   the two checklists in `review-kit/lenses/common/review_lens.md` on the
   final diff and answer each check in one line in your reply.

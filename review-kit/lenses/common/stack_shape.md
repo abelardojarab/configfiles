@@ -81,3 +81,9 @@ read it as a whole and reject one whose changes replace each other.
   reviewers have not seen (a new channel, format or split), say so and propose
   sending that change and the first change that uses it, with the rest pushed
   but not sent. The user decides.
+- Audit the whole stack before sending it: run `FULL=1
+  scripts/local_review.py`, so every commit is reviewed whole again, then
+  `scripts/stack_audit.py`, and fix or decline each High and Medium it
+  reports. A review of one commit cannot see a third implementation beside
+  two existing ones, a file every commit grows, or a reader of a file two
+  commits away.

@@ -1237,6 +1237,56 @@ class LocalReviewTest(KitTestCase):
             self.assertNotIn("example", handle.read())
 
 
+class StackAuditTest(KitTestCase):
+
+    def setUp(self):
+        super().setUp()
+        reviewer = os.path.join(self.tmp, "reviewer")
+        os.makedirs(reviewer)
+        with open(os.path.join(reviewer, "fake.py"), "w") as handle:
+            handle.write(FAKE_REVIEWER)
+        self.reviewer = reviewer
+        self.repo.git("config", "reviewkit.reviewCmd", "%s %s" % (
+            sys.executable, os.path.join(reviewer, "fake.py")))
+        self.feature()
+        self.repo.commit(CLEAN_MESSAGE, {"notes.txt": "fixes\n"})
+        self.repo.commit("Add a changelog entry\n", {"log.txt": "entry\n"})
+
+    def audit(self, report):
+        # The fake reviewer wraps report.txt in local-review markers; the
+        # audit's own markers inside it are what stack_audit.py reads.
+        with open(os.path.join(self.reviewer, "report.txt"), "w") as handle:
+            handle.write(report)
+        return self.repo.run("stack_audit.py")
+
+    def test_clean_audit_of_the_whole_stack_is_saved(self):
+        proc = self.audit("<<<STACK_AUDIT_REPORT\nLens A: one notes "
+                          "file.\nSTACK_AUDIT_REPORT>>>")
+        self.assertExit(proc, 0)
+        with open(os.path.join(self.reviewer, "stdin.txt")) as handle:
+            prompt = handle.read()
+        self.assertIn("Add release notes for the next version\n", prompt)
+        self.assertIn("Add a changelog entry", prompt)
+        self.assertIn("+entry", prompt)
+        self.assertIn("### common/stack_shape.md", prompt)
+        self.assertNotRegex(prompt, r"\{\{[A-Z]+\}\}")
+        path = proc.stdout.split("clean -> ")[1].strip()
+        with open(path) as handle:
+            self.assertEqual(handle.read().splitlines()[1:],
+                             ["Lens A: one notes file."])
+
+    def test_open_finding_missing_report_and_no_reviewer(self):
+        proc = self.audit("<<<STACK_AUDIT_REPORT\n### M1 — two parsers\n"
+                          "STACK_AUDIT_REPORT>>>")
+        self.assertExit(proc, 1)
+        self.assertIn("1 open High/Medium (M1)", proc.stdout)
+        proc = self.audit("no markers")
+        self.assertExit(proc, 1)
+        self.assertIn("FAILED: no report in the reviewer's output", proc.stdout)
+        self.repo.git("config", "--unset", "reviewkit.reviewCmd")
+        self.assertExit(self.audit(""), 2)
+
+
 class SweepTest(KitTestCase):
 
     def test_clean_and_findings(self):
