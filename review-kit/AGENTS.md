@@ -41,6 +41,23 @@ instead of picking one silently.
   propose an alternative that fits, instead of doing it silently or
   refusing without one.
 
+## Working style
+
+- Finish the whole task without stopping to ask for confirmation between
+  steps. Make the routine judgment calls yourself, take the reasonable
+  default when a detail is unspecified, and say what you did and assumed
+  at the end.
+- Stop to ask only when the next step needs information you cannot find,
+  when it is irreversible or visible to others and the request did not
+  cover it (a push, a request for review, deleting data), or when a rule
+  says the user decides.
+- A defect you find in the code while working (a duplicate definition, a
+  failing test, a stale doc) is fixed in its own commit at the bottom of
+  the stack, not left as a recommendation. Pushing it still waits for the
+  user.
+- Propose changes to the kit's gate, hooks and lenses; never apply them
+  unasked.
+
 ## Before pushing
 
 ```
