@@ -11,8 +11,12 @@ keeps things simple, researches first and agrees on the solution before code.
 
 1. Challenge the approach. Name the simpler or more standard alternative (an
    existing helper, a config change instead of code, a smaller scope, a
-   different layer) and say why this change beats it. If the reason isn't
-   obvious from the code, one sentence goes in the description.
+   different layer) and say why this change beats it. For logic that
+   repairs the aftermath of an earlier transition (A, then B), ask first
+   whether A only happened because a producer omitted a guard or field its
+   sibling producers set, and fix that producer instead (`design.md` §2,
+   "Fix the producer, not the consumer"). If the reason isn't obvious from
+   the code, one sentence goes in the description.
 2. Why, not what. Every comment and description sentence states intent, a
    constraint or a trade-off. Delete any that only restate the code.
 3. Fact vs. inference. Every claim about system behavior (production
