@@ -816,6 +816,25 @@ class GateTest(KitTestCase):
             "}\n")}, amend=True)
         self.assertExit(self.gate(), 0)
 
+    def test_churn_blocks_until_a_remote_has_the_commit(self):
+        remote = os.path.join(self.tmp, "remote.git")
+        subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
+        self.repo.git("remote", "add", "origin", remote)
+        self.repo.git("push", "-q", "origin", "main")
+        self.feature()
+        lines = numbered(10).splitlines(True)
+        self.repo.commit(CLEAN_MESSAGE, {"list.txt": "".join(lines)})
+        trim = self.repo.commit("Trim the list\n",
+                                {"list.txt": "".join(lines[6:])})
+        proc = self.gate()
+        self.assertExit(proc, 1)
+        self.assertIn("removes 6 lines that earlier commits", proc.stdout)
+        self.repo.git("push", "-q", "origin", "feature")
+        proc = self.gate()
+        self.assertExit(proc, 0)
+        self.assertIn("WARNING (not blocking): %s removes 6 lines" % trim[:12],
+                      proc.stdout)
+
     def test_python_name_defined_twice_fails(self):
         # Lowercase module variables may be rebound; a syntax error is left
         # to the linters; an untouched or non-Python file is not read.

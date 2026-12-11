@@ -31,7 +31,7 @@ read it as a whole and reject one whose changes replace each other.
   lists each line a change removes that an earlier change of the stack added.
   Exit 1 means a change removes 5 or more such lines: fold or re-cut before
   pushing. The gate runs the same check (`lenses/common/gates.md`) and blocks such a
-  change. Below 5, look at each listed line.
+  change, or only warns once a remote has it. Below 5, look at each listed line.
 - The script only sees lines, so also read the stack as one diff (from the
   bottom change's parent to the top change). A change that hides or re-parses
   an earlier change's output without touching its lines shows up only there.

@@ -11,7 +11,8 @@ check: a clean work tree, the commit message rules, top-level Python names
 defined twice in a touched file, the truth audit (flags
 may be overridden in <stateDir>/truth_overrides/<fingerprint>.txt with lines
 `<exact flag line> :: <reason of 20+ characters>`), unused
-proto enum values, stack churn, reads through a C++ map's operator[],
+proto enum values, stack churn (only a warning for a commit a remote has),
+reads through a C++ map's operator[],
 lintCmd and tidyCmd, when reviewCmd is set the saved AI review reports, and
 a commit over reviewkit.hardMaxLines changed lines (off when it is 0) whose
 subject does not say pure move or golden and whose message has no `Size:`
@@ -490,7 +491,18 @@ def run_gate(base_arg):
             section("Stack churn", text or "none: no commit removes a line "
                     "an earlier commit of the stack added")
             for change in order:
-                if counts.get(change, 0) >= churn_limit:
+                if counts.get(change, 0) < churn_limit:
+                    continue
+                # Folding a commit a remote has rewrites history reviewers
+                # may have read, which is the author's call, not the gate's.
+                if kit.git("for-each-ref", "--count=1", "--contains", change,
+                           "refs/remotes").strip():
+                    print("WARNING (not blocking): %s removes %d lines that "
+                          "earlier commits of the stack added, and a remote "
+                          "already has it: fold the edit into the commit that "
+                          "added the lines, or say in the review why not"
+                          % (change, counts[change]))
+                else:
                     failures.append(
                         "%s removes %d lines that earlier commits of the "
                         "stack added (limit %d): fold each edit into the "

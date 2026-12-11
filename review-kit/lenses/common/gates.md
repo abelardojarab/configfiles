@@ -45,7 +45,9 @@ their current form. The gate fails on any of:
   `case` labels: a dead enum value (`lenses/protobuf/protobuf.md`).
 * A commit that removes 5 or more lines which earlier commits of its stack
   added (`scripts/stack_churn.py`; `lenses/common/stack_shape.md`): fold each edit
-  into the commit that introduced the lines, or re-cut the stack.
+  into the commit that introduced the lines, or re-cut the stack. A commit
+  a remote already has only gets a warning: folding it rewrites history a
+  reviewer may have read, so the author decides and says why in the review.
 * In C++: a read through a map's `operator[]`, which inserts on a miss, on a
   line the stack adds to non-test code: use `find()`, or `at()` where every key exists
   by construction. The gate also prints map lookups whose key does not change
