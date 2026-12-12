@@ -254,6 +254,11 @@ services:
       #   condition: service_healthy
     ports:
       - "3080:3080"
+    # The host maps this name to 127.2.1.1, which nothing answers inside the
+    # container; point it at the host's nginx (see nextcloud below) so the
+    # fetch tool can open the site's own links, such as Nextcloud shares.
+    extra_hosts:
+      - "jaraberrocal.readmyblog.org:host-gateway"
     environment:
       - HOST=0.0.0.0
       - PORT=3080
