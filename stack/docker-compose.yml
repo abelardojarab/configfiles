@@ -343,6 +343,30 @@ services:
     depends_on:
       - cli-proxy-api
 
+  office-render:
+    # LuaLaTeX, pandoc, matplotlib, gnuplot and LibreOffice for office-mcp
+    # (see office-render/server.py). They can read files and LaTeX and
+    # gnuplot can run commands, so this container is the boundary: no
+    # mounts, environment, ports, internet or host access, a read-only
+    # root and only the render network, which office-mcp joins to use
+    # it. init reaps what a killed job leaves. office-render/
+    # test_server.py fails if any of that changes.
+    build: ./office-render
+    container_name: office-render
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=2g,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    mem_limit: 4g
+    networks:
+      - render
+
   office-mcp:
     # MCP server for LibreChat, OpenHands and Hermes: images (through
     # image-gen) and docx/pdf/html/md documents, saved under
@@ -1244,4 +1268,11 @@ services:
 networks:
   guacnet:
     driver: bridge
+  # For office-render and its one client: internal, so no route out, and an
+  # isolated gateway, so the host gives the bridge no address and its
+  # own listeners (SSH, Samba, MySQL...) are unreachable from it too.
+  render:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
 
