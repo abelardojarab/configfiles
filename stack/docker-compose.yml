@@ -246,6 +246,7 @@ services:
       - rag_api
       - cli-proxy-api
       - litellm-claude-proxy
+      - image-gen
       # vllm:
       #   condition: service_healthy
     ports:
@@ -270,6 +271,12 @@ services:
       - GOOGLE_KEY=${GOOGLE_KEY}
       - ANTHROPIC_KEY=${ANTHROPIC_KEY}
       - CLI_PROXY_API_KEY=${CLI_PROXY_API_KEY}
+      # Agents' image tools, through image-gen to Gemini's image model.
+      # image-gen ignores the model LibreChat sends and always uses its
+      # own (gemini-nano-banana-3); this only satisfies the tool.
+      - IMAGE_GEN_OAI_API_KEY=${CLI_PROXY_API_KEY}
+      - IMAGE_GEN_OAI_BASEURL=http://image-gen:8000/v1
+      - IMAGE_GEN_OAI_MODEL=gemini-nano-banana-3
       # For the litellm endpoint in ~/containers/librechat/librechat.yaml.
       - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY}
       - GITHUB_PERSONAL_ACCESS_TOKEN=${GITHUB_PERSONAL_ACCESS_TOKEN}
@@ -313,6 +320,16 @@ services:
       # same in-container path as OpenHands' workspace mount so paths shown
       # in tool output are consistent between the two apps.
       - ~/workspace:/home/abelardojara/workspace
+
+  image-gen:
+    # OpenAI images API for LibreChat's image tools, backed by
+    # cli-proxy-api's gemini-nano-banana-3 (see image-gen/server.py). On
+    # the stack network only; it holds no key and forwards the caller's.
+    build: ./image-gen
+    container_name: image-gen
+    restart: unless-stopped
+    depends_on:
+      - cli-proxy-api
 
   heimdall:
     image: linuxserver/heimdall
