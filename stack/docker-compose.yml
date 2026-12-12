@@ -10,6 +10,10 @@ services:
       - "501"  # host "abelardojara" group -> lets the container read the ssh-agent socket + ssh config
     ports:
       - "8093:8000"
+    # As for librechat: the host's 127.2.1.1 for this name answers nothing
+    # in a container, so send it to the host's nginx, for share links.
+    extra_hosts:
+      - "jaraberrocal.readmyblog.org:host-gateway"
     environment:
       - AGENT_CANVAS_BASE_PATH=/canvas
       # GPU visibility only (nvidia-smi/monitoring) — "utility" excludes the
@@ -600,9 +604,11 @@ services:
       - "8085:8443"
     # A stable name for the host, for `ssh host` from the editor's
     # terminal (~/.ssh/config on /config), instead of this network's
-    # gateway address, which can change if the network is recreated.
+    # gateway address, which can change if the network is recreated. The
+    # site's own name goes to the host's nginx, as for librechat.
     extra_hosts:
       - "host.docker.internal:host-gateway"
+      - "jaraberrocal.readmyblog.org:host-gateway"
     environment:
       # The RTX 4090 only, for CUDA, PyTorch and profiling; vLLM holds the
       # two L4s. By UUID, since indices follow PCI order and can shift.
