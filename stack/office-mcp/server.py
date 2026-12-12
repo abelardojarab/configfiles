@@ -7,14 +7,18 @@ a Nextcloud app password is set, the file is also uploaded to
 _NC_FOLDER and a public share link is returned; without one, files
 stay local.
 
-Only files under _OUT_DIR are shared. Documents cannot read other
-files: images must come from _OUT_DIR and are inlined as data: URIs
-before rendering; YAML metadata, raw HTML and attribute syntax are
-off; pandoc never embeds resources and runs sandboxed for html and
-pdf, without this server's secrets; WeasyPrint fetches only data:.
+Only files under _OUT_DIR are shared, and only files from there are
+ever read for a document: images in Markdown, images and data files
+named in a LaTeX or gnuplot job, and files to convert. For
+docx and html, pandoc runs here (sandboxed, without this server's
+secrets) with images inlined as data: URIs and YAML metadata, raw
+HTML and attribute syntax off. Everything that can read files or run
+commands on its own (LuaLaTeX, gnuplot, LibreOffice) runs in the
+office-render container, which holds nothing else and has no network
+but this server's; it receives only the files listed above.
 
-Images come from the image-gen service (stack/image-gen), documents
-from pandoc (docx, html) and WeasyPrint (pdf).
+Images come from the image-gen service (stack/image-gen); PDFs,
+charts, plots and conversions from office-render (stack/office-render).
 """
 
 import base64
@@ -35,6 +39,7 @@ from mcp.server.mcpserver import Image, MCPServer
 _WORKSPACE = Path("/home/abelardojara/workspace")
 _OUT_DIR = _WORKSPACE / "agent-files"
 _IMAGE_GEN = "http://image-gen:8000/v1/images"
+_RENDER = "http://office-render:8000/render"
 _IMAGE_KEY = os.environ.get("CLI_PROXY_API_KEY", "")
 _NC_URL = os.environ.get("NEXTCLOUD_URL", "").rstrip("/")
 _NC_USER = os.environ.get("NEXTCLOUD_USER", "")
@@ -43,9 +48,11 @@ _NC_FOLDER = "Agent Files"
 _TIMEOUT = 300
 # Markdown in: raw HTML, YAML or title-block metadata and attribute
 # syntax ({src=...} on spans, divs, headings, links, code) off, since
-# each can name a file to load; lists may follow a line of text without
-# a blank line, as chat models write them.
-_PANDOC_FROM = ("markdown-raw_html-raw_attribute-yaml_metadata_block"
+# each can name a file to load; raw TeX off, so a stray backslash
+# (C:\Users) is text, not a command that stops LuaLaTeX ($...$ math is
+# separate and stays on); lists may follow a line of text without a
+# blank line, as chat models write them.
+_PANDOC_FROM = ("markdown-raw_html-raw_tex-raw_attribute-yaml_metadata_block"
                 "-pandoc_title_block-link_attributes-bracketed_spans"
                 "-fenced_divs-native_divs-native_spans-header_attributes"
                 "-inline_code_attributes-fenced_code_attributes"
@@ -180,14 +187,8 @@ def _run_pandoc(args, stdin):
         raise ValueError(f"pandoc failed: {detail}") from err
 
 
-def _inline_images(markdown):
-    """Parse Markdown to pandoc JSON with every image inlined as data:.
-
-    Raises ValueError for an image that is not a PNG, JPEG or WebP file
-    under _OUT_DIR, so every image a renderer sees is inline data.
-    """
-    ast = json.loads(_run_pandoc(["--sandbox", "-f", _PANDOC_FROM,
-                                  "-t", "json"], markdown.encode()))
+def _image_nodes(ast):
+    """Yield every Image node of a pandoc JSON document."""
     stack = [ast]
     while stack:
         node = stack.pop()
@@ -195,14 +196,108 @@ def _inline_images(markdown):
             stack.extend(node)
         elif isinstance(node, dict):
             if node.get("t") == "Image":
-                image = _file_under(node["c"][2][0], _OUT_DIR).read_bytes()
-                kind = _image_format(image)
-                if kind is None:
-                    raise ValueError(f"not an image: {node['c'][2][0]}")
-                b64 = base64.b64encode(image).decode()
-                node["c"][2][0] = f"data:image/{kind};base64,{b64}"
+                yield node
             stack.extend(node.values())
+
+
+def _parse_markdown(markdown, for_pdf=False):
+    """Parse Markdown to pandoc JSON; return it and its images.
+
+    Each image target becomes a plain name (img-1.png, ...) and the
+    returned dict maps those names to the image bytes. Raises ValueError
+    for an image that is not a PNG, JPEG or WebP file under _OUT_DIR
+    (only PNG and JPEG when for_pdf, since LuaLaTeX cannot read WebP).
+    """
+    ast = json.loads(_run_pandoc(["--sandbox", "-f", _PANDOC_FROM,
+                                  "-t", "json"], markdown.encode()))
+    images = {}
+    for node in _image_nodes(ast):
+        target = node["c"][2][0]
+        data = _file_under(target, _OUT_DIR).read_bytes()
+        kind = _image_format(data)
+        if kind is None:
+            raise ValueError(f"not an image: {target}")
+        if for_pdf and kind == "webp":
+            raise ValueError(f"a pdf cannot hold a WebP image: {target}; "
+                             "use a PNG or JPEG")
+        name = f"img-{len(images) + 1}.{kind}"
+        images[name] = data
+        node["c"][2][0] = name
+    return ast, images
+
+
+def _inline(ast, images):
+    """Return pandoc JSON bytes with image names replaced by data URIs."""
+    for node in _image_nodes(ast):
+        name = node["c"][2][0]
+        kind = name.rsplit(".", 1)[1]
+        b64 = base64.b64encode(images[name]).decode()
+        node["c"][2][0] = f"data:image/{kind};base64,{b64}"
     return json.dumps(ast).encode()
+
+
+def _inputs(paths):
+    """Read files under _OUT_DIR for a render job, keyed by base name.
+
+    Raises ValueError for a path outside _OUT_DIR or two files with the
+    same name.
+    """
+    files = {}
+    for path in paths:
+        source = _file_under(path, _OUT_DIR)
+        if source.name in files:
+            raise ValueError(f"two input files named {source.name}")
+        files[source.name] = source.read_bytes()
+    return files
+
+
+def _render(job, files=None):
+    """Run a job in office-render; return the output's bytes and notes.
+
+    The notes are LaTeX's "Missing character" warnings, text a font
+    lacked and left out, for the reply to pass on. Raises ValueError
+    with office-render's reason and the end of the tool's log (a LaTeX
+    error, say) when the job fails or office-render cannot be reached.
+    """
+    job = dict(job, files={name: base64.b64encode(data).decode()
+                           for name, data in (files or {}).items()})
+    req = urllib.request.Request(
+        _RENDER, data=json.dumps(job).encode(), method="POST",
+        headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
+            reply = json.load(resp)
+    except urllib.error.HTTPError as err:
+        try:
+            reply = json.loads(err.read())
+            detail = f"{reply['error']}\n{reply.get('log', '')[-1500:]}"
+        except (ValueError, LookupError):
+            detail = f"HTTP {err.code}"
+        raise ValueError(f"office-render: {detail}") from err
+    except OSError as err:  # refused, reset or timed out
+        raise ValueError(f"office-render unreachable or timed out: {err}"
+                         ) from err
+    missing = re.findall(r"Missing character: [^\n]*", reply.get("log", ""))
+    return base64.b64decode(reply["b64"]), list(dict.fromkeys(missing))[:5]
+
+
+def _file_reply(rendered, name, suffix):
+    """Save a rendered file, share it, and build the tool's reply list.
+
+    rendered is what _render returned. Any notes are added to the text,
+    and a PNG comes back as an image too, so the chat can show it.
+    """
+    data, notes = rendered
+    path = _out_path(name, suffix)
+    path.write_bytes(data)
+    text = f"Saved: {path}\n{_share(path)}"
+    if notes:
+        text += ("\nWarning, the font lacked some characters, left out:\n"
+                 + "\n".join(notes))
+    reply = [text]
+    if suffix == ".png":
+        reply.append(Image(data=data, format="png"))
+    return reply
 
 
 @mcp.tool()
@@ -254,17 +349,26 @@ def make_document(markdown: str,
                   title: str = "", filename: str = "") -> str:
     """Write Markdown out to a docx, pdf, html or md file.
 
-    Use Markdown headings, lists and tables. A title, if given, is shown
-    at the top. Images may only be files saved by generate_image or
-    edit_image (absolute paths under /home/abelardojara/workspace/
-    agent-files). Returns the saved path and a share link.
+    Use Markdown headings, lists and tables; $...$ and $$...$$ are LaTeX
+    math, typeset properly in the pdf. A title, if given, is shown at
+    the top. Images may only be files under /home/abelardojara/
+    workspace/agent-files, such as ones generate_image or make_chart
+    saved (PNG or JPEG for a pdf; WebP too otherwise). Raw LaTeX
+    commands are text. The pdf is typeset with LuaLaTeX. Returns the
+    saved path and a share link.
     """
-    ast = _inline_images(markdown)
-    path = _out_path(filename or title or "document", f".{file_format}")
+    ast, images = _parse_markdown(markdown, for_pdf=file_format == "pdf")
+    name = filename or title or "document"
+    if file_format == "pdf":
+        rendered = _render({"job": "markdown", "to": "pdf", "title": title,
+                            "source": json.dumps(ast)}, images)
+        return _file_reply(rendered, name, ".pdf")[0]
+    path = _out_path(name, f".{file_format}")
     if file_format == "md":
         heading = f"# {title}\n\n" if title else ""
         path.write_text(heading + markdown, encoding="utf-8")
         return f"Saved: {path}\n{_share(path)}"
+    ast = _inline(ast, images)
     meta = ["--metadata", f"pagetitle={title or path.stem}"]
     if title:
         meta += ["--metadata", f"title={title}"]
@@ -276,15 +380,95 @@ def make_document(markdown: str,
     else:
         # No --embed-resources: images are data: already, and it would
         # inline whatever file any src-like attribute names.
-        html = _run_pandoc(["--sandbox", "-f", "json", "-t", "html",
-                            "--standalone", *meta], ast)
-        if file_format == "html":
-            path.write_bytes(html)
-        else:
-            from weasyprint import HTML, URLFetcher  # slow; PDFs only
-            HTML(string=html.decode(), url_fetcher=URLFetcher(
-                allowed_protocols=("data",))).write_pdf(str(path))
+        path.write_bytes(_run_pandoc(["--sandbox", "-f", "json", "-t",
+                                      "html", "--standalone", *meta], ast))
     return f"Saved: {path}\n{_share(path)}"
+
+
+@mcp.tool()
+def render_latex(latex: str, output: Literal["pdf", "png"] = "pdf",
+                 input_files: list[str] | None = None,
+                 filename: str = "") -> list:
+    """Typeset a complete LaTeX document with LuaLaTeX.
+
+    Use for equations, TikZ diagrams and pgfplots charts. For a picture
+    alone use \\documentclass[tikz]{standalone} and output png (the
+    first page, 200 dpi). input_files are absolute paths under
+    /home/abelardojara/workspace/agent-files (images, data) whose names
+    use only letters, digits, dot, dash and underscore; refer to them
+    by base name, as in \\includegraphics{chart.png}. Shell escape is
+    off. On an error, the message ends with LaTeX's log.
+    """
+    rendered = _render({"job": "latex", "to": output, "source": latex},
+                       _inputs(input_files or []))
+    return _file_reply(rendered, filename or "latex", f".{output}")
+
+
+@mcp.tool()
+def make_chart(chart: Literal["line", "bar", "barh", "scatter", "area",
+                              "pie", "hist"],
+               csv: str, x: str = "", y: list[str] | None = None,
+               title: str = "", xlabel: str = "", ylabel: str = "",
+               stacked: bool = False, log_y: bool = False,
+               output: Literal["png", "svg", "pdf"] = "png",
+               filename: str = "") -> list:
+    """Draw a chart from CSV data (first row the header) with matplotlib.
+
+    x is the column for the x axis (default: the first), y the columns
+    to plot (default: the rest); a hist ignores x and plots y, by
+    default every numeric column. A pie plots one y column. Returns the
+    path and link, and the image for png. Embed a png in make_document
+    as ![caption](path).
+    """
+    spec = {"chart": chart, "csv": csv, "x": x, "y": y or [],
+            "title": title, "xlabel": xlabel, "ylabel": ylabel,
+            "stacked": stacked, "logy": log_y}
+    rendered = _render({"job": "chart", "to": output,
+                        "source": json.dumps(spec)})
+    return _file_reply(rendered, filename or title or "chart", f".{output}")
+
+
+@mcp.tool()
+def render_gnuplot(script: str, output: Literal["png", "svg", "pdf"] = "png",
+                   data: str = "", input_files: list[str] | None = None,
+                   filename: str = "") -> list:
+    """Run a gnuplot script, with the terminal and output set for you.
+
+    A script that sets its own output or terminal fails. data, if
+    given, is saved as data.dat for the script to plot (plot 'data.dat'
+    using 1:2 with lines). input_files are absolute paths under
+    /home/abelardojara/workspace/agent-files whose names use only
+    letters, digits, dot, dash and underscore, read by base name.
+    Returns the path and link, and the image for png.
+    """
+    files = _inputs(input_files or [])
+    if data:
+        if "data.dat" in files:
+            raise ValueError("pass data or an input file named data.dat, "
+                             "not both")
+        files["data.dat"] = data.encode()
+    rendered = _render({"job": "gnuplot", "to": output, "source": script},
+                       files)
+    return _file_reply(rendered, filename or "plot", f".{output}")
+
+
+@mcp.tool()
+def convert_document(path: str,
+                     to: Literal["pdf", "docx", "odt", "rtf", "txt", "xlsx",
+                                 "ods", "csv", "pptx", "odp"]
+                     ) -> str:
+    """Convert an office file (docx, xlsx, pptx, odt, csv...) to another.
+
+    LibreOffice does the conversion. path is an absolute path under
+    /home/abelardojara/workspace/agent-files. Returns the new file's
+    path and link.
+    """
+    source = _file_under(path, _OUT_DIR)
+    # Sent under a fixed name, so any file name works ("My report.docx").
+    suffix = re.sub(r"[^a-z0-9.]", "", source.suffix.lower())
+    files = {"input" + suffix: source.read_bytes()}
+    rendered = _render({"job": "convert", "to": to}, files)
+    return _file_reply(rendered, source.name, f".{to}")[0]
 
 
 @mcp.tool()

@@ -1,10 +1,10 @@
 FROM python:3.12-slim
 
-# pandoc turns Markdown into docx and HTML; WeasyPrint turns that HTML
-# into PDF and needs Pango. fonts-dejavu covers accents and symbols.
+# pandoc parses Markdown and writes docx and HTML; PDFs and the rest
+# are made in office-render.
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      pandoc libpango-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core \
+      pandoc \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt .

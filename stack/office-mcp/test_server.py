@@ -7,36 +7,33 @@ Run inside the image, which has its dependencies (from stack/):
 
 import email.parser
 import email.policy
+import io
 import json
-import re
 import tempfile
 import unittest
 import urllib.error
 import zipfile
-import zlib
 from pathlib import Path
 from unittest import mock
 
 import server
 
 _PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
-_PDF_STREAM = re.compile(rb"stream\r?\n(.*?)\r?\nendstream", re.S)
 
 
 def _plain_bytes(path):
-    """Return a file's bytes with docx members and PDF streams inflated,
-    so a search for leaked text cannot miss it inside compression."""
-    data = path.read_bytes()
+    """Return a file's bytes with docx members inflated, so a search for
+    leaked text cannot miss it inside compression."""
     if path.suffix == ".docx":
         with zipfile.ZipFile(path) as docx:
             return b"".join(docx.read(name) for name in docx.namelist())
-    if path.suffix == ".pdf":
-        for stream in _PDF_STREAM.findall(data):
-            try:
-                data += zlib.decompress(stream)
-            except zlib.error:  # an uncompressed stream is already searched
-                pass
-    return data
+    return path.read_bytes()
+
+
+def _saved(reply):
+    """The path a tool's reply (text, or a list led by it) says it saved."""
+    text = reply[0] if isinstance(reply, list) else reply
+    return Path(text.splitlines()[0].removeprefix("Saved: "))
 
 
 class FileTest(unittest.TestCase):
@@ -53,6 +50,22 @@ class FileTest(unittest.TestCase):
                                      return_value="Link: x")
         self.share = no_share.start()
         self.addCleanup(no_share.stop)
+        # office-render stand-in: records each job and the files sent
+        # with it, the only bytes that leave this server for rendering.
+        self.jobs = []
+        fake = mock.patch.object(server, "_render",
+                                 side_effect=self._fake_render)
+        fake.start()
+        self.addCleanup(fake.stop)
+
+    def _fake_render(self, job, files=None):
+        self.jobs.append((job, dict(files or {})))
+        return (_PNG if job["to"] == "png" else b"%PDF-1.7 fake"), []
+
+    def _sent_bytes(self):
+        """Every job and input file sent to office-render, as bytes."""
+        return b"".join(json.dumps(job).encode() + b"".join(files.values())
+                        for job, files in self.jobs)
 
     def test_out_path_is_slugged_and_unique(self):
         first = server._out_path("My plan: v2/final?", ".pdf")
@@ -107,10 +120,12 @@ class FileTest(unittest.TestCase):
                 for file_format in ("html", "pdf", "docx"):
                     with self.subTest(markdown=markdown, fmt=file_format):
                         reply = server.make_document(markdown, file_format)
-                        out = Path(
-                            reply.splitlines()[0].removeprefix("Saved: "))
-                        plain = _plain_bytes(out)
+                        plain = _plain_bytes(_saved(reply))
                         self.assertNotIn(b"CANARY-SECRET", plain)
+                        # A pdf is typeset in office-render, which holds
+                        # no other files: nothing of the canary is sent.
+                        self.assertNotIn(b"CANARY-SECRET",
+                                         self._sent_bytes())
                         if file_format == "html":
                             # An embedded file is a data: URI, percent-
                             # or base64-encoded; none may appear at all.
@@ -121,30 +136,119 @@ class FileTest(unittest.TestCase):
         html = Path(reply.splitlines()[0].removeprefix("Saved: "))
         self.assertNotIn("<span", html.read_text(encoding="utf-8"))
 
-    def test_later_guards_hold_with_attributes_on(self):
-        # Attribute syntax back on, so the canary reaches the renderers:
-        # only "no --embed-resources" and WeasyPrint's data:-only fetcher
-        # stand between it and the output.
+    def test_html_guard_holds_with_attributes_on(self):
+        # Attribute syntax back on, so the canary reaches pandoc: only
+        # "no --embed-resources" stands between it and the html.
         canary = self.root / "canary.txt"
         canary.write_text("CANARY-SECRET")
         attributes_on = ("markdown-raw_html-raw_attribute"
                          "-yaml_metadata_block-pandoc_title_block"
                          "+lists_without_preceding_blankline")
-        cases = ((f"[x]{{src={canary}}}", "html"),
-                 (f"[x](file://{canary}){{rel=attachment}}", "pdf"))
         with mock.patch.object(server, "_PANDOC_FROM", attributes_on):
-            for markdown, file_format in cases:
-                with self.subTest(fmt=file_format):
-                    reply = server.make_document(markdown, file_format)
-                    out = Path(reply.splitlines()[0].removeprefix("Saved: "))
-                    plain = _plain_bytes(out)
-                    self.assertNotIn(b"CANARY-SECRET", plain)
-                    self.assertNotIn(b"data:", plain)
+            reply = server.make_document(f"[x]{{src={canary}}}", "html")
+        plain = _plain_bytes(_saved(reply))
+        self.assertNotIn(b"CANARY-SECRET", plain)
+        self.assertNotIn(b"data:", plain)
 
-    def test_pdf_is_a_pdf(self):
-        reply = server.make_document("# Hi\n\ncaf\u00e9", "pdf")
-        path = Path(reply.splitlines()[0].removeprefix("Saved: "))
-        self.assertTrue(path.read_bytes().startswith(b"%PDF"))
+    def test_pdf_is_typeset_with_its_images_as_named_files(self):
+        self.out.mkdir()
+        image = self.out / "b.png"
+        image.write_bytes(_PNG)
+        reply = server.make_document(f"# Hi $x^2$\n\n![p]({image})", "pdf",
+                                     title="T")
+        self.assertTrue(_saved(reply).read_bytes().startswith(b"%PDF"))
+        job, files = self.jobs[0]
+        self.assertEqual((job["job"], job["to"], job["title"]),
+                         ("markdown", "pdf", "T"))
+        self.assertEqual(files, {"img-1.png": _PNG})
+        self.assertIn('"img-1.png"', job["source"])
+        self.assertIn("Math", job["source"])
+
+    def test_pdf_treats_stray_backslashes_as_text(self):
+        server.make_document("Save to C:\\Users\\bob, use \\n here", "pdf")
+        source = self.jobs[0][0]["source"]
+        self.assertNotIn("RawInline", source)
+        self.assertIn("C:\\\\Users\\\\bob", source)
+
+    def test_pdf_refuses_webp_images(self):
+        self.out.mkdir()
+        image = self.out / "w.webp"
+        image.write_bytes(b"RIFF\0\0\0\0WEBPVP8 ")
+        with self.assertRaisesRegex(ValueError, "cannot hold a WebP"):
+            server.make_document(f"![w]({image})", "pdf")
+        self.assertEqual(self.jobs, [])
+        _saved(server.make_document(f"![w]({image})", "html"))
+
+    def test_missing_characters_are_reported(self):
+        self._fake_render = lambda job, files=None: (
+            b"%PDF", ["Missing character: There is no \u4e2d in font"])
+        server._render.side_effect = self._fake_render
+        reply = server.make_document("\u4e2d", "pdf")
+        self.assertIn("lacked some characters", reply)
+        self.assertIn("Missing character", reply)
+
+    def test_two_inputs_with_one_name_are_refused(self):
+        (self.out / "x").mkdir(parents=True)
+        (self.out / "a.png").write_bytes(_PNG)
+        (self.out / "x" / "a.png").write_bytes(_PNG)
+        with self.assertRaisesRegex(ValueError, "two input files"):
+            server.render_latex("x", input_files=[
+                str(self.out / "a.png"), str(self.out / "x" / "a.png")])
+
+    def test_render_inputs_must_come_from_agent_files(self):
+        secret = self.root / "secret.png"
+        secret.write_bytes(_PNG)
+        calls = (lambda: server.render_latex("x", input_files=[str(secret)]),
+                 lambda: server.render_gnuplot("plot 1",
+                                               input_files=[str(secret)]),
+                 lambda: server.convert_document(str(secret), "pdf"))
+        for call in calls:
+            with self.assertRaises(ValueError):
+                call()
+        self.assertEqual(self.jobs, [])
+
+    def test_render_latex_sends_inputs_by_base_name(self):
+        self.out.mkdir()
+        (self.out / "chart.png").write_bytes(_PNG)
+        reply = server.render_latex("\\documentclass{article}...", "png",
+                                    [str(self.out / "chart.png")])
+        self.assertEqual(_saved(reply).suffix, ".png")
+        self.assertEqual(len(reply), 2)  # the text and the image
+        job, files = self.jobs[0]
+        self.assertEqual((job["job"], job["to"]), ("latex", "png"))
+        self.assertEqual(files, {"chart.png": _PNG})
+
+    def test_make_chart_sends_a_spec_not_code(self):
+        server.make_chart("bar", "m,a\nJan,3\n", x="m", title="Sales",
+                          stacked=True, log_y=True)
+        job, files = self.jobs[0]
+        spec = json.loads(job["source"])
+        self.assertEqual((spec["chart"], spec["x"], spec["stacked"],
+                          spec["logy"]), ("bar", "m", True, True))
+        self.assertEqual(files, {})
+
+    def test_gnuplot_data_is_saved_as_data_dat(self):
+        reply = server.render_gnuplot("plot 'data.dat'", "svg",
+                                      data="1 2\n")
+        self.assertEqual(len(reply), 1)  # the text; only a png adds one
+        job, files = self.jobs[0]
+        self.assertEqual(job["to"], "svg")
+        self.assertEqual(files, {"data.dat": b"1 2\n"})
+
+    def test_gnuplot_data_and_a_data_dat_input_clash(self):
+        self.out.mkdir()
+        (self.out / "data.dat").write_bytes(b"1 1\n")
+        with self.assertRaisesRegex(ValueError, "not both"):
+            server.render_gnuplot("plot 'data.dat'", data="1 2\n",
+                                  input_files=[str(self.out / "data.dat")])
+
+    def test_convert_names_the_output_after_the_input(self):
+        self.out.mkdir()
+        source = self.out / "My report.v2.DOCX"
+        source.write_bytes(b"PK docx")
+        reply = server.convert_document(str(source), "pdf")
+        self.assertRegex(_saved(reply).name, r"-My-report\.v2\.pdf$")
+        self.assertEqual(self.jobs[0][1], {"input.docx": b"PK docx"})
 
     def test_edit_image_sends_prompt_and_image(self):
         self.out.mkdir()
@@ -188,6 +292,48 @@ class FileTest(unittest.TestCase):
         self.assertTrue(reply[0].splitlines()[0].endswith(".png"))
         self.assertEqual(server._image_format(b"\xff\xd8\xff\xe0"), "jpeg")
         self.assertIsNone(server._image_format(b"GIF89a"))
+
+
+class RenderClientTest(unittest.TestCase):
+    def test_failure_reports_the_reason_and_log(self):
+        body = json.dumps({"error": "latexmk failed (exit 12)",
+                           "log": "! Undefined control sequence."}).encode()
+        err = urllib.error.HTTPError(server._RENDER, 400, "Bad Request",
+                                     {}, io.BytesIO(body))
+        with mock.patch.object(server.urllib.request, "urlopen",
+                               side_effect=err), \
+                self.assertRaisesRegex(ValueError,
+                                       "(?s)latexmk failed.*Undefined"):
+            server._render({"job": "latex", "to": "pdf", "source": "x"})
+
+    def test_other_failures_still_name_office_render(self):
+        failures = (
+            (urllib.error.HTTPError(server._RENDER, 502, "Bad Gateway", {},
+                                    io.BytesIO(b"<html>")), "HTTP 502"),
+            (urllib.error.URLError("Connection refused"), "unreachable"),
+            (TimeoutError("timed out"), "unreachable or timed out"),
+        )
+        for err, reason in failures:
+            with self.subTest(reason=reason), \
+                    mock.patch.object(server.urllib.request, "urlopen",
+                                      side_effect=err), \
+                    self.assertRaisesRegex(ValueError,
+                                           "office-render.*" + reason):
+                server._render({"job": "latex", "to": "pdf", "source": "x"})
+
+    def test_success_returns_the_file_and_sends_inputs_as_base64(self):
+        log = ("Missing character: no x in font\nok\n"
+               "Missing character: no x in font\n")
+        reply = io.BytesIO(json.dumps({"name": "main.pdf", "log": log,
+                                       "b64": "JVBERg=="}).encode())
+        with mock.patch.object(server.urllib.request, "urlopen",
+                               return_value=reply) as call:
+            data = server._render({"job": "latex", "to": "pdf",
+                                   "source": "x"}, {"a.png": _PNG})
+        self.assertEqual(data, (b"%PDF", ["Missing character: no x in font"]))
+        sent = json.loads(call.call_args.args[0].data)
+        self.assertEqual(sent["files"]["a.png"],
+                         "iVBORw0KGgoAAAAAAAAAAAAAAAAAAAAA")
 
 
 class ShareTest(unittest.TestCase):
