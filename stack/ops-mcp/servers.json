@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "zabbix": {"command": "/app/launch", "args": ["zabbix"]},
+    "elasticsearch": {"command": "/app/launch", "args": ["elasticsearch"]},
+    "mlflow": {"command": "/app/launch", "args": ["mlflow"]},
+    "portainer": {"command": "/app/launch", "args": ["portainer"]}
+  }
+}

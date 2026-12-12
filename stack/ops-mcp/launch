@@ -1,0 +1,27 @@
+#!/bin/sh
+# Start one ops MCP server with only the variables it needs, and its
+# read-only switch on (Portainer also limited to its BASE and DOCKER
+# profiles, since all its profiles together are 118 tools). mcp-proxy
+# passes this gateway's whole environment down; env -i keeps each
+# server from seeing the others' tokens.
+set -eu
+base="PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp"
+case "$1" in
+  zabbix)
+    exec env -i $base ZABBIX_URL="$ZABBIX_URL" ZABBIX_TOKEN="$ZABBIX_TOKEN" \
+      READ_ONLY=true zabbix-mcp ;;
+  elasticsearch)
+    exec env -i $base ELASTICSEARCH_HOSTS="$ELASTICSEARCH_HOSTS" \
+      DISABLE_HIGH_RISK_OPERATIONS=true elasticsearch-mcp-server-es7 ;;
+  mlflow)
+    exec env -i $base MLFLOW_TRACKING_URI="$MLFLOW_TRACKING_URI" \
+      /opt/tools/mlflow/bin/python \
+      /app/mlflow_readonly.py ;;
+  portainer)
+    exec env -i $base PORTAINER_URL="$PORTAINER_URL" \
+      PORTAINER_API_KEY="$PORTAINER_API_KEY" PORTAINER_READ_ONLY=1 \
+      PORTAINER_NO_PROXY=1 PORTAINER_PROFILES=BASE,DOCKER mcp-portainer ;;
+  *)
+    echo "unknown server: $1" >&2
+    exit 2 ;;
+esac

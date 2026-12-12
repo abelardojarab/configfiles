@@ -14,6 +14,9 @@ services:
     # in a container, so send it to the host's nginx, for share links.
     extra_hosts:
       - "jaraberrocal.readmyblog.org:host-gateway"
+      # The read-only ops MCP servers that listen on the Docker bridge
+      # (ops-mcp, slurm-mcp) are reached by this name.
+      - "host.docker.internal:host-gateway"
     environment:
       - AGENT_CANVAS_BASE_PATH=/canvas
       # GPU visibility only (nvidia-smi/monitoring) — "utility" excludes the
@@ -263,6 +266,9 @@ services:
     # fetch tool can open the site's own links, such as Nextcloud shares.
     extra_hosts:
       - "jaraberrocal.readmyblog.org:host-gateway"
+      # The read-only ops MCP servers that listen on the Docker bridge
+      # (ops-mcp, slurm-mcp) are reached by this name.
+      - "host.docker.internal:host-gateway"
     environment:
       - HOST=0.0.0.0
       - PORT=3080
@@ -435,6 +441,112 @@ services:
       # After adding a user or changing slurm.conf, restart slurm-mcp.
       - /etc/passwd:/etc/passwd:ro
       - /etc/group:/etc/group:ro
+
+  # More read-only ops MCP servers for the same apps. Each listens
+  # either on the Docker bridge address 172.17.0.1 (host networking, for
+  # what only listens on the host's loopback) or on a loopback-only host
+  # port (for Hermes, which uses host networking); none is bound to a
+  # LAN address. Tokens come from stack/.env; a server whose token is
+  # unset fails at its first call.
+  ops-mcp:
+    # Zabbix, Elasticsearch, MLflow and Portainer, each started by
+    # ops-mcp/launch with its read-only switch on, served at
+    # http://172.17.0.1:18100/servers/<name>/mcp.
+    build: ./ops-mcp
+    container_name: ops-mcp
+    restart: unless-stopped
+    # Elasticsearch listens on the host's loopback only.
+    network_mode: host
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - BIND=172.17.0.1
+      - PORT=18100
+      - ZABBIX_URL=https://jaraberrocal.readmyblog.org/zabbix
+      - ZABBIX_TOKEN=${OPS_ZABBIX_TOKEN:-}
+      - ELASTICSEARCH_HOSTS=http://127.0.0.1:9200
+      - MLFLOW_TRACKING_URI=http://127.0.0.1:5002
+      - PORTAINER_URL=http://127.0.0.1:9010
+      - PORTAINER_API_KEY=${OPS_PORTAINER_API_KEY:-}
+    # A server that fails while starting is skipped, not retried, and the
+    # gateway stays up without it; /status then lists it as failed.
+    healthcheck:
+      test: ["CMD", "python3", "/app/healthcheck.py"]
+      interval: 1m
+      timeout: 10s
+      start_period: 1m
+
+  grafana-mcp:
+    # Grafana's official server, writes disabled: dashboards, Prometheus
+    # and Loki queries, alerts. Token: a Viewer service account.
+    image: "mcp/grafana@sha256:\
+      9362bcf6aa0e44e61f645b905cec03fb\
+      346a946a34a4dafecd7f3e28d3724014"
+    container_name: grafana-mcp
+    restart: unless-stopped
+    command: ["-t", "streamable-http", "--address", "0.0.0.0:8000",
+              "--disable-write",
+              "--allowed-hosts", "grafana-mcp:8000,127.0.0.1:18102"]
+    ports:
+      - "127.0.0.1:18102:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      - GRAFANA_URL=http://host.docker.internal:3000
+      - GRAFANA_SERVICE_ACCOUNT_TOKEN=${OPS_GRAFANA_TOKEN:-}
+
+  k8s-mcp:
+    # kubernetes-mcp-server, read-only, as the mcp-readonly ServiceAccount
+    # (ops-mcp/k8s-readonly.yaml; kubeconfig kept out of the repo).
+    image: "ghcr.io/containers/kubernetes-mcp-server@sha256:\
+      90b34ea0e5da9f5f2c1c2dc81d3d0681\
+      c5d8ead4216abd7ba9e711e3688a9c56"
+    container_name: k8s-mcp
+    restart: unless-stopped
+    command: ["--config", "/etc/kubernetes-mcp.toml"]
+    ports:
+      - "127.0.0.1:18103:8080"
+    volumes:
+      - ./ops-mcp/kubernetes.toml:/etc/kubernetes-mcp.toml:ro
+      - ~/containers/ops-mcp/kubeconfig:/kube/config:ro
+
+  minio-mcp:
+    # MinIO's official server; without --allow-write, --allow-delete or
+    # --allow-admin it only lists and reads, and the mcp-readonly user it
+    # logs in as has only read actions (ops-mcp/minio-readonly.json; as
+    # MinIO admin: mc admin policy create ALIAS mcp-readonly FILE, then
+    # mc admin policy attach ALIAS mcp-readonly --user mcp-readonly).
+    image: "quay.io/minio/aistor/mcp-server-aistor@sha256:\
+      8bb7292bd9e0aa83664eacac7bc53038\
+      1e0995526eb69c192e199865ccccfb8b"
+    container_name: minio-mcp
+    restart: unless-stopped
+    command: ["--http", "--http-port", "8080", "--container-mode"]
+    ports:
+      - "127.0.0.1:18104:8080"
+    environment:
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_USE_SSL=false
+      - MINIO_ACCESS_KEY=${OPS_MINIO_ACCESS_KEY:-}
+      - MINIO_SECRET_KEY=${OPS_MINIO_SECRET_KEY:-}
+
+  drawio-mcp:
+    # draw.io's official server; its links open the self-hosted editor,
+    # with the diagram in the URL fragment, which never leaves the browser.
+    image: "jgraph/drawio-mcp@sha256:\
+      eb69d454d079649b2f777a6ed23631e5\
+      1d8f6c1fc582838bf7886b52359a4aae"
+    container_name: drawio-mcp
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18105:3001"
+    environment:
+      - DRAWIO_BASE_URL=https://jaraberrocal.readmyblog.org/drawio/
 
   heimdall:
     image: linuxserver/heimdall

@@ -1,0 +1,13 @@
+# kubernetes-mcp-server (the k8s-mcp service in docker-compose.yml).
+# read_only hides the tools that change the cluster; the real limit is
+# the mcp-readonly ServiceAccount the kubeconfig logs in as, which has
+# only the view role plus reading nodes and other cluster-wide objects
+# (see k8s-readonly.yaml).
+port = "8080"
+read_only = true
+kubeconfig = "/kube/config"
+# Only the core read tools. helm needs Secrets (releases live there),
+# and the node log and stats tools need nodes/proxy, the kubelet API:
+# neither is granted, so those tools could only fail.
+toolsets = ["core"]
+disabled_tools = ["nodes_log", "nodes_stats_summary"]
