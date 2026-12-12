@@ -14,8 +14,9 @@ services:
     # in a container, so send it to the host's nginx, for share links.
     extra_hosts:
       - "jaraberrocal.readmyblog.org:host-gateway"
-      # The read-only ops MCP servers that listen on the Docker bridge
-      # (ops-mcp, slurm-mcp) are reached by this name.
+      # The MCP servers that listen on the Docker bridge (ops-mcp and
+      # slurm-mcp, read-only, and jupyter-mcp, which is not) are reached
+      # by this name.
       - "host.docker.internal:host-gateway"
     environment:
       - AGENT_CANVAS_BASE_PATH=/canvas
@@ -266,8 +267,9 @@ services:
     # fetch tool can open the site's own links, such as Nextcloud shares.
     extra_hosts:
       - "jaraberrocal.readmyblog.org:host-gateway"
-      # The read-only ops MCP servers that listen on the Docker bridge
-      # (ops-mcp, slurm-mcp) are reached by this name.
+      # The MCP servers that listen on the Docker bridge (ops-mcp and
+      # slurm-mcp, read-only, and jupyter-mcp, which is not) are reached
+      # by this name.
       - "host.docker.internal:host-gateway"
     environment:
       - HOST=0.0.0.0
@@ -298,6 +300,8 @@ services:
       # For the litellm endpoint in ~/containers/librechat/librechat.yaml.
       - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY}
       - GITHUB_PERSONAL_ACCESS_TOKEN=${GITHUB_PERSONAL_ACCESS_TOKEN}
+      # Bearer token for jupyter-mcp (librechat.yaml's jupyter headers).
+      - JUPYTER_MCP_TOKEN=${OPS_JUPYTER_MCP_TOKEN:-}
       - AVIATION_STACK_API_KEY=${AVIATION_STACK_API_KEY}
       - BRAVE_API_KEY=${BRAVE_API_KEY}
       - RAG_API_URL=http://rag_api:8000
@@ -547,6 +551,34 @@ services:
       - "127.0.0.1:18105:3001"
     environment:
       - DRAWIO_BASE_URL=https://jaraberrocal.readmyblog.org/drawio/
+
+  jupyter-mcp:
+    # Notebooks and code execution in the host's JupyterLab (127.0.0.1:
+    # 8888), for the same apps. Unlike the ops servers it is not
+    # read-only: agents run code there as the host user. It needs the
+    # jupyter-collaboration, jupyter-server-nbmodel and jupyter-mcp-tools
+    # extensions in that JupyterLab (see jupyter-mcp/Dockerfile), and
+    # takes MCP requests only with the bearer token OPS_JUPYTER_MCP_TOKEN.
+    build: ./jupyter-mcp
+    container_name: jupyter-mcp
+    restart: unless-stopped
+    # JupyterLab listens on the host's loopback only.
+    network_mode: host
+    user: "501:501"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - BIND=172.17.0.1
+      - PORT=18106
+      - ALLOWED_HOSTS=172.17.0.1:18106,host.docker.internal:18106
+      - JUPYTER_URL=http://127.0.0.1:8888/notebook
+      - JUPYTER_TOKEN=${OPS_JUPYTER_TOKEN:-}
+      - MCP_TOKEN=${OPS_JUPYTER_MCP_TOKEN:?}
 
   heimdall:
     image: linuxserver/heimdall
