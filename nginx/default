@@ -1003,6 +1003,10 @@ server {
         return 502;
     }
 
+    # Home Assistant lives on its own name; see its server block below.
+    location = /homeassistant { return 301 https://ha.jaraberrocal.readmyblog.org/; }
+    location /homeassistant/ { return 301 https://ha.jaraberrocal.readmyblog.org/; }
+
     # Hermes Agent dashboard
     # Behind Authentik forward-auth -- provider/application set up via the
     # local/portainer.yaml blueprint (mode forward_single, bound to the
@@ -1369,4 +1373,48 @@ server {
     return 404; # managed by Certbot
 
 
+}
+
+# Home Assistant (stack/docker-compose.yml, host network :8123). It has no
+# subpath support (its frontend and API use /api, /auth and others at the
+# root), so it gets its own name; /homeassistant/ on the main site
+# redirects here. Not behind Authentik: Home Assistant has its own login,
+# and its mobile app and MCP clients send bearer tokens Authentik would
+# stop; it bans an address after 5 failed logins. It must list 127.0.0.1
+# in trusted_proxies or it answers 400 to every proxied request; this
+# version keeps that (and the ban threshold) in /config/.storage/http,
+# not in this repository, and ignores configuration.yaml's http: once
+# migrated. Certificate: `sudo certbot certonly --nginx -d
+# ha.jaraberrocal.readmyblog.org`; it must exist before this block is
+# enabled, or nginx refuses to load.
+server {
+    server_name ha.jaraberrocal.readmyblog.org;
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    ssl_certificate /etc/letsencrypt/live/ha.jaraberrocal.readmyblog.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/ha.jaraberrocal.readmyblog.org/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+    # Backups and media uploads can be large.
+    client_max_body_size 0;
+
+    location / {
+        proxy_pass http://127.0.0.1:8123;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 1h;
+    }
+}
+
+server {
+    server_name ha.jaraberrocal.readmyblog.org;
+    listen 80;
+    listen [::]:80;
+    return 301 https://$host$request_uri;
 }
