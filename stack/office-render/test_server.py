@@ -67,6 +67,41 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(name, "main.pdf")
         self.assertTrue(data.startswith(b"%PDF"))
 
+    def test_markdown_falls_back_to_dejavu_in_each_shape(self):
+        # Cyrillic, accented Greek and a star: none are in TeX Gyre.
+        word = "\u041f\u0440\u0438\u0432\u0435\u0442 \u03ac \u2605"
+        _, data, log = server.render({
+            "job": "markdown", "to": "pdf", "source": _markdown_json(
+                f"{word} **{word}** *{word}* ***{word}***\n")})
+        self.assertNotIn("Missing character", log)
+        with tempfile.NamedTemporaryFile(suffix=".pdf") as pdf:
+            pdf.write(data)
+            pdf.flush()
+            fonts = subprocess.run(["pdffonts", pdf.name], check=True,
+                                   capture_output=True, text=True).stdout
+        used = set(re.findall(r"\+(DejaVu\S*)", fonts))
+        self.assertEqual(used, {
+            "DejaVuSerif", "DejaVuSerif-Bold", "DejaVuSerif-Italic",
+            "DejaVuSerif-BoldItalic", "DejaVuSans", "DejaVuSans-Bold",
+            "DejaVuSans-Oblique", "DejaVuSans-BoldOblique"})
+
+    def test_template_without_its_font_section_is_an_error(self):
+        server._template.cache_clear()
+        self.addCleanup(server._template.cache_clear)
+        with mock.patch.object(server, "_FONT_ANCHOR", "no such line\n"), \
+                self.assertRaisesRegex(server.JobError, "found 0"):
+            server.render({"job": "markdown", "to": "pdf",
+                           "source": _markdown_json("x")})
+
+    def test_template_pandoc_failure_is_a_job_error(self):
+        server._template.cache_clear()
+        self.addCleanup(server._template.cache_clear)
+        failure = subprocess.CalledProcessError(1, "pandoc", stderr="boom")
+        with mock.patch.object(server.subprocess, "run",
+                               side_effect=failure), \
+                self.assertRaisesRegex(server.JobError, "-D latex failed"):
+            server._template()
+
     def test_markdown_image_comes_from_inputs(self):
         png = server.render({"job": "latex", "to": "png",
                              "source": _TIKZ})[1]
@@ -194,7 +229,8 @@ class RenderTest(unittest.TestCase):
                 server.render(job)
 
     def test_unsafe_input_names_are_refused(self):
-        for name in ("../x", ".hidden", "latexmkrc", "a/b", "lo"):
+        for name in ("../x", ".hidden", "latexmkrc", "a/b", "lo",
+                     "template.latex"):
             with self.subTest(name=name), \
                     self.assertRaisesRegex(server.JobError, "bad input"):
                 server.render({"job": "latex", "source": _TIKZ,

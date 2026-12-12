@@ -31,6 +31,7 @@ the same shape when this server itself fails.
 """
 
 import base64
+import functools
 import http.server
 import json
 import os
@@ -56,7 +57,8 @@ _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,100}")
 # Names the jobs themselves use: latexmk's rc file (it would run Perl;
 # -norc ignores it too), LaTeX's input and output, and the folders
 # LibreOffice writes its output and profile to.
-_RESERVED = {"latexmkrc", "main.tex", "main.pdf", "out", "lo"}
+_RESERVED = {"latexmkrc", "main.tex", "main.pdf", "out", "lo",
+             "template.latex"}
 # pandoc's LaTeX output, typeset with LuaLaTeX: TeX Gyre Pagella text
 # and math (headings too), DejaVu Sans Mono code, coloured links, and
 # figures kept where the text puts them instead of floating away.
@@ -68,6 +70,21 @@ _MARKDOWN_VARS = (
     "header-includes=\\usepackage{float}\\floatplacement{figure}{H}")
 # First bytes of each output format the plot jobs make.
 _MAGIC = {"png": (b"\x89PNG",), "pdf": (b"%PDF",), "svg": (b"<?xml", b"<svg")}
+# Glyphs the TeX Gyre fonts lack (Cyrillic, accented Greek, stars...)
+# come from DejaVu, in the matching weight and slant: one luaotfload
+# fallback table per shape (/B bold, /I italic), each named in that
+# shape's font features. luaotfload needs the tables defined before the
+# fonts are set, earlier than pandoc's header-includes, so they go into
+# pandoc's own template just ahead of its font selection.
+_SHAPES = {"Upright": "", "Bold": "/B", "Italic": "/I", "BoldItalic": "/BI"}
+_FALLBACK = "\\directlua{" + " ".join(
+    f'luaotfload.add_fallback("fallback{shape}", {{"DejaVu Serif{suffix}:'
+    f'mode=node;", "DejaVu Sans{suffix}:mode=node;"}})'
+    for shape, suffix in _SHAPES.items()) + "}"
+_FONT_ANCHOR = "  % xetex/luatex font selection\n"
+_MARKDOWN_VARS += tuple(
+    f"mainfontoptions={shape}Features={{RawFeature={{fallback=fallback"
+    f"{shape}}}}}" for shape in _SHAPES)
 _GNUPLOT_TERMINALS = {
     "png": 'pngcairo size 1600,1000 enhanced font "DejaVu Sans,13"',
     "svg": 'svg size 1200,750 enhanced font "DejaVu Sans,13"',
@@ -201,11 +218,32 @@ def _latex(folder, job, to):
     return (_pdf_to_png(folder, pdf) if to == "png" else pdf), log
 
 
+@functools.cache
+def _template():
+    """pandoc's default LaTeX template with the font fallback added.
+
+    Raises JobError if pandoc fails or its template has no single font
+    section to add it to.
+    """
+    try:
+        text = subprocess.run(["pandoc", "-D", "latex"], capture_output=True,
+                              check=True, text=True).stdout
+    except subprocess.CalledProcessError as err:
+        raise JobError("pandoc -D latex failed", err.stderr) from None
+    found = text.count(_FONT_ANCHOR)
+    if found != 1:
+        raise JobError("pandoc's LaTeX template: expected one font "
+                       f"section, found {found}")
+    return text.replace(_FONT_ANCHOR, _FONT_ANCHOR + _FALLBACK + "\n")
+
+
 def _markdown(folder, job, to):
     """Typeset office-mcp's pandoc JSON with LuaLaTeX via pandoc."""
     if to != "pdf":
         raise JobError("markdown renders only to pdf")
+    (folder / "template.latex").write_text(_template(), encoding="utf-8")
     args = ["pandoc", "-f", "json", "-o", "main.pdf",
+            "--template", "template.latex",
             "--pdf-engine=lualatex", "--pdf-engine-opt=-no-shell-escape",
             "--resource-path", str(folder)]
     for var in _MARKDOWN_VARS:

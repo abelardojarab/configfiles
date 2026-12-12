@@ -10,6 +10,7 @@ RUN apt-get update \
       texlive-luatex texlive-latex-recommended texlive-latex-extra \
       texlive-pictures texlive-science texlive-fonts-recommended \
       latexmk lmodern fonts-texgyre fonts-texgyre-math fonts-dejavu-core \
+      fonts-dejavu-extra \
       fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation2 \
       pandoc gnuplot-nox poppler-utils \
       libreoffice-writer-nogui libreoffice-calc-nogui \
@@ -24,7 +25,8 @@ COPY server.py chart.py /app/
 # One document and one TikZ picture, rendered as root, so LuaTeX's font
 # caches for the fonts server.py uses land in TEXMFSYSVAR in the image
 # instead of being rebuilt (tens of seconds) in every job's folder.
-RUN printf '# Warm-up\n\nText and $x^2$.\n' | pandoc -t json > /tmp/w.json \
+RUN printf '# Warm-up\n\nText, *italic*, **bold**, ***both*** and $x^2$.\n' \
+      | pandoc -t json > /tmp/w.json \
  && python3 -c "import server; server.render({'job': 'markdown', \
       'source': open('/tmp/w.json').read(), 'to': 'pdf'}); \
       server.render({'job': 'latex', 'to': 'png', 'source': \
