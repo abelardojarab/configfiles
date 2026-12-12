@@ -31,6 +31,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 from pathlib import Path
 
 import httpx
@@ -45,6 +46,18 @@ OPENHANDS_BASE_URL = os.environ.get("OPENHANDS_BASE_URL", "http://openhands:8000
 OPENHANDS_API_KEY_FILE = os.environ.get("OPENHANDS_API_KEY_FILE", "/run/secrets/openhands-api-key")
 OPENHANDS_WORKSPACE = os.environ.get("OPENHANDS_WORKSPACE", "/projects/workspace")
 STATE_FILE = Path(os.environ.get("CONVERSATIONS_STATE_FILE", "/data/conversations.json"))
+
+# Files office-mcp saved (stack/office-mcp), mounted read-only. A reply
+# that names one of them gets it attached; no other path is ever sent.
+ATTACH_ROOT = Path(os.environ.get(
+    "ATTACH_ROOT", "/home/abelardojara/workspace/agent-files"))
+_PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
+_MAX_ATTACHMENTS = 5
+# Bot API limits: sendPhoto takes up to 10 MB, sendDocument up to 50 MB.
+_TELEGRAM_PHOTO_BYTES = 10 * 1024 * 1024
+_TELEGRAM_FILE_BYTES = 50 * 1024 * 1024
+# Discord's upload limit for a server without boosts.
+_DISCORD_FILE_BYTES = 10 * 1024 * 1024
 
 POLL_INTERVAL_SECS = 2.0
 POLL_TIMEOUT_SECS = float(os.environ.get("OPENHANDS_POLL_TIMEOUT_SECS", "600"))
@@ -396,6 +409,84 @@ class OpenHandsClient:
             return final_resp.json().get("response") or "(no response text -- check the agent-canvas UI)"
 
 
+def _attach_pattern(root: Path) -> "re.Pattern[str]":
+    """Paths under root, in the name alphabet office-mcp's files use, so
+    Markdown around a path (**bold**, |cells|, `code`) is not taken in."""
+    return re.compile(re.escape(str(root)) + r"/[A-Za-z0-9._/-]+")
+
+
+def attachments(reply: str, max_bytes: int) -> tuple[list[Path], list[str]]:
+    """Files under ATTACH_ROOT that a reply names, and notes on skipped ones.
+
+    Paths are resolved, so ../ or a symlink cannot leave ATTACH_ROOT.
+    A file over max_bytes (the platform's upload limit), or past the
+    first _MAX_ATTACHMENTS, is left out with a note.
+    """
+    files: list[Path] = []
+    notes: list[str] = []
+    seen: set[Path] = set()
+    over_cap = 0
+    for match in _attach_pattern(ATTACH_ROOT).findall(reply):
+        path = Path(match.rstrip(".")).resolve()
+        inside = path.is_relative_to(ATTACH_ROOT) and path.is_file()
+        if path in seen or not inside:
+            continue
+        seen.add(path)
+        if path.stat().st_size > max_bytes:
+            notes.append(f"({path.name} is too large to attach here)")
+        elif len(files) < _MAX_ATTACHMENTS:
+            files.append(path)
+        else:
+            over_cap += 1
+    if over_cap:
+        notes.append(f"({over_cap} more files not attached)")
+    return files, notes
+
+
+async def send_telegram_files(message, reply: str) -> None:
+    """Attach the files a reply names; a failed one becomes a note.
+
+    Images up to 10 MB go as photos; anything else, or a photo Telegram
+    refuses (it also limits dimensions), is sent with reply_document.
+    """
+    from telegram.error import BadRequest
+
+    files, notes = attachments(reply, _TELEGRAM_FILE_BYTES)
+    for path in files:
+        try:
+            if (path.suffix.lower() in _PHOTO_SUFFIXES
+                    and path.stat().st_size <= _TELEGRAM_PHOTO_BYTES):
+                try:
+                    with path.open("rb") as handle:
+                        await message.reply_photo(handle, caption=path.name)
+                    continue
+                except BadRequest:
+                    log.warning("Telegram refused photo %s", path.name)
+            with path.open("rb") as handle:
+                await message.reply_document(handle, filename=path.name)
+        except Exception:
+            log.exception("Telegram: attaching %s failed", path)
+            notes.append(f"({path.name} could not be attached)")
+    for note in notes:
+        await message.reply_text(note)
+
+
+async def send_discord_files(channel, reply: str) -> None:
+    """Attach the files a reply names, one per message, so one refused
+    upload does not lose the others; a failed one becomes a note."""
+    import discord
+
+    files, notes = attachments(reply, _DISCORD_FILE_BYTES)
+    for path in files:
+        try:
+            await channel.send(file=discord.File(path))
+        except Exception:
+            log.exception("Discord: attaching %s failed", path)
+            notes.append(f"({path.name} could not be attached)")
+    for note in notes:
+        await channel.send(note)
+
+
 def chunk(text: str, size: int) -> list[str]:
     return [text[i : i + size] for i in range(0, len(text), size)] or [""]
 
@@ -501,6 +592,7 @@ async def run_telegram(client: OpenHandsClient, store: ConversationStore):
 
         for part in chunk(reply, 4000):
             await message.reply_text(part)
+        await send_telegram_files(message, reply)
 
     # concurrent_updates: PTB's default (SimpleUpdateProcessor,
     # max_concurrent_updates=1) processes updates strictly one at a time, so
@@ -599,6 +691,7 @@ async def run_discord(client: OpenHandsClient, store: ConversationStore):
 
         for part in chunk(reply, 1900):
             await message.channel.send(part)
+        await send_discord_files(message.channel, reply)
 
     await dc.start(DISCORD_BOT_TOKEN)
 

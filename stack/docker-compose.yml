@@ -62,6 +62,9 @@ services:
       # without loosening its 600 permissions.
       - ~/containers/openhands/agent-canvas/api-key.txt:/run/secrets/openhands-api-key:ro
       - ~/containers/chat-bridge:/data
+      # office-mcp's output, read-only: replies naming a file there get
+      # it attached (ATTACH_ROOT in chat-bridge/bridge.py).
+      - ~/workspace/agent-files:/home/abelardojara/workspace/agent-files:ro
 
   searxng:
     image: docker.io/searxng/searxng:latest
