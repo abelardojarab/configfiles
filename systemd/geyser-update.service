@@ -1,0 +1,17 @@
+[Unit]
+Description=Update Geyser standalone to the latest GeyserMC build
+Documentation=file:%h/workspace/configfiles/bin/geyser-update
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Bedrock clients update themselves, and an older Geyser then refuses them
+# ("Outdated Geyser proxy"). The jar in ~/containers/geyser-standalone is
+# not an image, so watchtower cannot update it; this does. It restarts
+# Geyser only when a new build is out, and rolls back if it fails to start.
+ExecStart=%h/workspace/configfiles/bin/geyser-update
+# This host keeps no user journal, so keep the output next to Geyser.
+StandardOutput=append:%h/containers/geyser-standalone/update.log
+StandardError=inherit
+TimeoutStartSec=15min

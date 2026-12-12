@@ -1,0 +1,14 @@
+[Unit]
+Description=Hourly check for a new Geyser build
+
+[Timer]
+# Hourly, so a new Geyser build is installed within about 70 minutes of
+# its release; players stay locked out until GeyserMC ships one that
+# supports the new Bedrock version. A check with no new build does
+# nothing.
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

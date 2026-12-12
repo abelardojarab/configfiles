@@ -1,0 +1,85 @@
+#!/bin/bash
+# Keeps Geyser standalone on the latest GeyserMC build, run hourly by
+# systemd/geyser-update.timer. Bedrock clients update themselves, and an
+# older Geyser then refuses them ("Outdated Geyser proxy"); the jar is
+# hand-managed, so watchtower never updates it.
+#
+# For a new build: verify the API's sha256, swap the jar in, restart
+# Geyser and wait for it to log that build's version and "Done". If it
+# doesn't come up, put the previous jar (Geyser.jar.prev) back and record
+# the build in .geyser-build.bad so it isn't retried; delete that file to
+# retry. A stopped Geyser is left alone. The service appends the output
+# to update.log in that folder.
+set -euo pipefail
+DIR=$HOME/containers/geyser-standalone
+API=https://download.geysermc.org/v2/projects/geyser/versions/latest
+API=$API/builds/latest
+STAMP=$DIR/.geyser-build   # the build running now
+BAD=$DIR/.geyser-build.bad # a build that failed to start
+
+log() { echo "$(date -Is) $*"; }
+
+# Wait up to two minutes for Geyser to log "Done" after $1 (a time),
+# having loaded build $2 if given.
+started() {
+    local logs
+    for _ in $(seq 24); do
+        sleep 5
+        logs=$(docker logs --since "$1" geyser-standalone 2>&1 || true)
+        if grep -q 'Done (' <<<"$logs"; then
+            [[ -z ${2:-} ]] || grep -q "Loading Geyser version .*-b$2 " \
+                <<<"$logs"
+            return
+        fi
+    done
+    return 1
+}
+
+INFO=$(curl -sfL --max-time 20 "$API") || { log "API unreachable"; exit 0; }
+BUILD=$(grep -oE '"build":[0-9]+' <<<"$INFO" | head -1 | cut -d: -f2 || true)
+VERSION=$(grep -oE '"version":"[^"]+"' <<<"$INFO" | head -1 \
+          | cut -d'"' -f4 || true)
+SHA=$(grep -oE '"standalone":\{[^}]*\}' <<<"$INFO" \
+      | grep -oE '[0-9a-f]{64}' || true)
+if ! [[ $BUILD =~ ^[0-9]+$ && $SHA =~ ^[0-9a-f]{64}$ ]]; then
+    log "cannot read the API's reply; has its format changed?"
+    exit 1
+fi
+[[ "$(cat "$STAMP" 2>/dev/null)" == "$BUILD" ]] && exit 0
+if [[ "$(cat "$BAD" 2>/dev/null)" == "$BUILD" ]]; then
+    log "skipping b$BUILD: it failed to start before (delete $BAD to retry)"
+    exit 0
+fi
+if [[ "$(docker inspect -f '{{.State.Running}}' geyser-standalone)" \
+      != true ]]; then
+    log "Geyser is stopped; not updating it to b$BUILD"
+    exit 0
+fi
+
+TMP=$(mktemp "$DIR/.Geyser.jar.XXXX")
+trap 'rm -f "$TMP"' EXIT
+curl -sfL --max-time 300 -o "$TMP" "$API/downloads/standalone"
+if ! echo "$SHA  $TMP" | sha256sum -c --quiet; then
+    log "checksum mismatch for b$BUILD"
+    exit 1
+fi
+chmod 664 "$TMP"
+cp -p "$DIR/Geyser.jar" "$DIR/Geyser.jar.prev"
+mv "$TMP" "$DIR/Geyser.jar"
+SINCE=$(date -Is)
+if docker restart geyser-standalone >/dev/null \
+        && started "$SINCE" "$BUILD"; then
+    echo "$BUILD" >"$STAMP"
+    log "Geyser updated to $VERSION-b$BUILD"
+    exit 0
+fi
+
+echo "$BUILD" >"$BAD"
+mv "$DIR/Geyser.jar.prev" "$DIR/Geyser.jar"
+SINCE=$(date -Is)
+if docker restart geyser-standalone >/dev/null && started "$SINCE"; then
+    log "$VERSION-b$BUILD did not start; rolled back, previous jar is up"
+else
+    log "$VERSION-b$BUILD did not start, and neither did the previous jar"
+fi
+exit 1
