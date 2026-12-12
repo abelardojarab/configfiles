@@ -331,17 +331,31 @@ RUN curl -fsSL -o /tmp/grok.tgz "${GROK_URL}/${GROK_TGZ}" \
 # /etc/codex/config.toml, the system config Codex reads beneath
 # ~/.codex/config.toml. `codex login` signs it in to ChatGPT or with an
 # OpenAI API key; it keeps its state in ~/.codex on /config.
-ARG CODEX_URL=https://github.com/openai/codex/releases/download
-ARG CODEX_TGZ=rust-v0.173.0/codex-x86_64-unknown-linux-musl.tar.gz
+ARG CODEX_URL=https://github.com/openai/codex/releases/download/rust-v0.173.0
+ARG CODEX_TGZ=codex-x86_64-unknown-linux-musl.tar.gz
 ARG CODEX_SUM=9f2e6e3cc1979d74c262aab702db9c1140d3c7480594e7bc02955544ccd24619
+# Models Codex runs in code mode (tool_mode code_mode_only in its model
+# list, such as gpt-6.2-astra) make their tool calls, MCP tools included,
+# through this separate host binary; without it those calls fail with
+# "failed to spawn code-mode host". It comes from the same release URL
+# (the H in CODEX_HTGZ and CODEX_HSUM is for host).
+ARG CODEX_HTGZ=codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz
+ARG CODEX_HSUM=637c7ff464ad1fc2bc5f21cafb4ceef4a638f9d247f762b754d295bb10faa61d
 RUN curl -fsSL -o /tmp/codex.tgz "${CODEX_URL}/${CODEX_TGZ}" \
  && echo "${CODEX_SUM}  /tmp/codex.tgz" | sha256sum -c - \
  && tar -C /tmp -xzf /tmp/codex.tgz codex-x86_64-unknown-linux-musl \
  && install -m 0755 /tmp/codex-x86_64-unknown-linux-musl \
       /usr/local/bin/codex \
+ && curl -fsSL -o /tmp/codex-host.tgz "${CODEX_URL}/${CODEX_HTGZ}" \
+ && echo "${CODEX_HSUM}  /tmp/codex-host.tgz" | sha256sum -c - \
+ && tar -C /tmp -xzf /tmp/codex-host.tgz \
+      codex-code-mode-host-x86_64-unknown-linux-musl \
+ && install -m 0755 /tmp/codex-code-mode-host-x86_64-unknown-linux-musl \
+      /usr/local/bin/codex-code-mode-host \
  && mkdir -p /etc/codex \
  && echo 'check_for_update_on_startup = false' > /etc/codex/config.toml \
- && rm -f /tmp/codex.tgz /tmp/codex-x86_64-unknown-linux-musl
+ && rm -f /tmp/codex.tgz /tmp/codex-x86_64-unknown-linux-musl \
+      /tmp/codex-host.tgz /tmp/codex-code-mode-host-x86_64-unknown-linux-musl
 
 # LLVM 23, the current stable branch, from apt.llvm.org, as the default
 # clang, clangd, clang-format, clang-tidy, lld and lldb (linked into
