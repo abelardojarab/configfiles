@@ -400,6 +400,42 @@ services:
     volumes:
       - ~/workspace:/home/abelardojara/workspace
 
+  # Read-only Slurm MCP server for LibreChat, OpenHands, Hermes and
+  # code-server. It listens on the Docker bridge address 172.17.0.1,
+  # where stack containers and Hermes reach it; it is not bound to a LAN
+  # address.
+  slurm-mcp:
+    # sinfo, squeue, scontrol show and sacct (see slurm-mcp/server.py),
+    # at http://172.17.0.1:18101/mcp. Host networking reaches slurmctld;
+    # the host's munge socket authenticates as the host user.
+    build: ./slurm-mcp
+    container_name: slurm-mcp
+    restart: unless-stopped
+    network_mode: host
+    user: "501:501"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - BIND=172.17.0.1
+      - PORT=18101
+      # Job times as on the host, not UTC.
+      - TZ=America/Los_Angeles
+    volumes:
+      - /run/munge:/run/munge
+      # Only what the clients read; slurmdbd.conf stays out.
+      - /etc/slurm-llnl/slurm.conf:/etc/slurm-llnl/slurm.conf:ro
+      - /etc/slurm-llnl/plugstack.conf:/etc/slurm-llnl/plugstack.conf:ro
+      - /etc/slurm-llnl/plugstack.conf.d:/etc/slurm-llnl/plugstack.conf.d:ro
+      # Users are local accounts: job owners by name, and -u filters.
+      # After adding a user or changing slurm.conf, restart slurm-mcp.
+      - /etc/passwd:/etc/passwd:ro
+      - /etc/group:/etc/group:ro
+
   heimdall:
     image: linuxserver/heimdall
     container_name: heimdall
