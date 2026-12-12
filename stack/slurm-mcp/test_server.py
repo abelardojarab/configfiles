@@ -1,4 +1,4 @@
-"""Tests for slurm-mcp: the commands each tool runs, and input checks.
+"""Tests for slurm-mcp: commands run, input checks and tool annotations.
 
 Run in the image (from stack/):
   docker run --rm -v "$PWD/slurm-mcp:/app" -w /app stack-slurm-mcp \
@@ -85,6 +85,16 @@ class ToolTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 call()
         self.slurm_run.assert_not_called()
+
+
+class AnnotationTest(unittest.TestCase):
+    def test_every_tool_is_marked_read_only(self):
+        tools = server.mcp._tool_manager.list_tools()
+        self.assertEqual(len(tools), 6)
+        for tool in tools:
+            with self.subTest(tool=tool.name):
+                self.assertTrue(tool.annotations.read_only_hint)
+                self.assertIs(tool.annotations.destructive_hint, False)
 
 
 class RunTest(unittest.TestCase):

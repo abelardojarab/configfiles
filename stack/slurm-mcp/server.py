@@ -18,6 +18,7 @@ import re
 import subprocess
 
 from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
 
 _TIMEOUT = 30
 _MAX_OUTPUT = 60_000
@@ -68,7 +69,12 @@ def _check(value, pattern, what):
     return value
 
 
-@mcp.tool()
+# Every tool only reads; clients such as Codex run read-only tools
+# without asking.
+_READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False)
+
+
+@mcp.tool(annotations=_READ_ONLY)
 def cluster_status() -> str:
     """One line per node and partition (a node in several partitions
     repeats; count its CPUs once): state, CPUs (allocated/idle/other/total),
@@ -78,20 +84,20 @@ def cluster_status() -> str:
                   "%N|%P|%T|%C|%m|%e|%G|%E")
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ_ONLY)
 def partitions() -> str:
     """Partitions with their time limit, node counts by state and nodes."""
     return _slurm("sinfo", "-s")
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ_ONLY)
 def node_details(node: str) -> str:
     """Everything slurmctld knows about one node (scontrol show node):
     its CPUs, load, memory, gres, state and the reason if it is down."""
     return _slurm("scontrol", "show", "node", _check(node, _NAME, "node"))
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ_ONLY)
 def job_queue(user: str = "", state: str = "") -> str:
     """Jobs in the queue: id, partition, name, user, state, run time,
     time limit, nodes and reason. user and state narrow the list; state
@@ -106,7 +112,7 @@ def job_queue(user: str = "", state: str = "") -> str:
     return _slurm(*args)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ_ONLY)
 def job_details(job_id: str) -> str:
     """Everything slurmctld knows about a queued or recent job
     (scontrol show job). For older jobs use job_history."""
@@ -114,7 +120,7 @@ def job_details(job_id: str) -> str:
                   _check(job_id, _JOB_ID, "job id"))
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ_ONLY)
 def job_history(days: int | None = None, user: str = "",
                 job_id: str = "") -> str:
     """Finished and running jobs from accounting (sacct), one line per
