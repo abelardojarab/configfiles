@@ -584,6 +584,68 @@ services:
       - JUPYTER_TOKEN=${OPS_JUPYTER_TOKEN:-}
       - MCP_TOKEN=${OPS_JUPYTER_MCP_TOKEN:?}
 
+  homeassistant:
+    # Home Assistant: smart-home control and the voice assistant. Its
+    # conversation agent, a Gemini or Astra model, is set up by hand in
+    # its UI with the LiteLLM integration (http://127.0.0.1:4001); that
+    # setting lives in /config, not in this repository. Speech runs in
+    # the wyoming-* services below, on CPU (the GPUs are kept for other
+    # work). Host networking lets it find Cast speakers by mDNS. The web
+    # UI is on port 8123 with Home Assistant's own login, once onboarding
+    # has created the owner account: until then anyone who can reach
+    # :8123 can create it, so do that at once on a fresh /config.
+    image: "ghcr.io/home-assistant/home-assistant@sha256:\
+      03c0f60f78b6957be16883a996aca11b\
+      a3b8bb9cdde4110e6f926a85cdcb2c6d"
+    container_name: homeassistant
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - TZ=America/Los_Angeles
+    volumes:
+      - ~/containers/homeassistant/config:/config
+
+  wyoming-whisper:
+    # Speech-to-text for Home Assistant (faster-whisper, CPU).
+    image: "rhasspy/wyoming-whisper@sha256:\
+      02221f39679d361139c410a092641e0e\
+      ade7e1f8692925825ffda2053b5453f3"
+    container_name: wyoming-whisper
+    restart: unless-stopped
+    command: ["--model", "small-int8", "--language", "auto",
+              "--device", "cpu", "--cpu-threads", "8",
+              "--uri", "tcp://0.0.0.0:10300", "--data-dir", "/data"]
+    ports:
+      - "127.0.0.1:10300:10300"
+    volumes:
+      - ~/containers/homeassistant/whisper:/data
+
+  wyoming-piper:
+    # Text-to-speech for Home Assistant (CPU).
+    image: "rhasspy/wyoming-piper@sha256:\
+      a86442a16da39a9d791953905ca15957\
+      a577fcb5fb3b3fcf61bdb2a3ef8e790f"
+    container_name: wyoming-piper
+    restart: unless-stopped
+    command: ["--voice", "en_US-lessac-medium",
+              "--uri", "tcp://0.0.0.0:10200", "--data-dir", "/data"]
+    ports:
+      - "127.0.0.1:10200:10200"
+    volumes:
+      - ~/containers/homeassistant/piper:/data
+
+  wyoming-openwakeword:
+    # Wake-word detection for satellites that do not detect it on the
+    # device (Home Assistant Voice PE does; phones and old tablets don't).
+    image: "rhasspy/wyoming-openwakeword@sha256:\
+      52cb1168731a1849fc28cf339c935fde\
+      58746bbabc94226668a40ef6ddf5d42b"
+    container_name: wyoming-openwakeword
+    restart: unless-stopped
+    command: ["--preload-model", "ok_nabu", "--uri", "tcp://0.0.0.0:10400"]
+    ports:
+      - "127.0.0.1:10400:10400"
+
   heimdall:
     image: linuxserver/heimdall
     container_name: heimdall
