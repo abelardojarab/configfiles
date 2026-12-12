@@ -5,7 +5,8 @@ networking would mean every interface; it is started on BIND instead.
 Its MCP app also keeps the SDK's default Host check, which accepts only
 loopback names, so ALLOWED_HOSTS (comma-separated host:port,
 * for any port) replaces that list. The bearer token (MCP_TOKEN) is
-still required on every request to /mcp.
+still required on every request to /mcp. This launcher also adds
+export_notebook (export.py) to the server's tools.
 """
 import os
 import sys
@@ -14,6 +15,8 @@ import uvicorn
 from jupyter_mcp_server.cli.cli import serve
 from jupyter_mcp_server.server import mcp
 from mcp.server.transport_security import TransportSecuritySettings
+
+from export import export_notebook
 
 
 def allow_hosts(hosts):
@@ -41,6 +44,7 @@ def main():
     allow_hosts([host for host in os.environ["ALLOWED_HOSTS"].split(",")
                  if host])
     bind_to(os.environ["BIND"])
+    mcp.tool()(export_notebook)
     return serve()
 
 

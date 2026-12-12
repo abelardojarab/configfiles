@@ -577,6 +577,10 @@ services:
       - PORT=18106
       - ALLOWED_HOSTS=172.17.0.1:18106,host.docker.internal:18106
       - JUPYTER_URL=http://127.0.0.1:8888/notebook
+      # JupyterLab's root, and where export_notebook saves (office-mcp's
+      # agent-files, so its share_file can link the result).
+      - JUPYTER_ROOT=/home/abelardojara/workspace
+      - EXPORT_DIR=agent-files
       - JUPYTER_TOKEN=${OPS_JUPYTER_TOKEN:-}
       - MCP_TOKEN=${OPS_JUPYTER_MCP_TOKEN:?}
 

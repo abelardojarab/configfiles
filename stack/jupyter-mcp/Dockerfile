@@ -10,7 +10,7 @@ COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_TOOL_DIR=/opt/tools UV_TOOL_BIN_DIR=/usr/local/bin UV_NO_CACHE=1 \
     UV_PYTHON_DOWNLOADS=never
 RUN uv tool install --exclude-newer 2026-08-10 jupyter-mcp-server==1.3.0
-COPY launch.py /app/
+COPY launch.py export.py /app/
 USER 501:501
 ENV HOME=/tmp
 CMD ["/opt/tools/jupyter-mcp-server/bin/python", "-u", "/app/launch.py", \

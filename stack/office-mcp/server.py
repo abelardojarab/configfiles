@@ -473,9 +473,10 @@ def convert_document(path: str,
 
 @mcp.tool()
 def share_file(path: str) -> str:
-    """Share a file this server saved (under agent-files) via Nextcloud.
+    """Share a file saved under agent-files via Nextcloud.
 
-    path is the absolute path a tool returned. Returns the link line.
+    path is the absolute path a tool returned, this server's or
+    jupyter-mcp's export_notebook. Returns the link line.
     """
     return _share(_file_under(path, _OUT_DIR))
 
