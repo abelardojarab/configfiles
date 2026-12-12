@@ -331,6 +331,33 @@ services:
     depends_on:
       - cli-proxy-api
 
+  office-mcp:
+    # MCP server for LibreChat, OpenHands and Hermes: images (through
+    # image-gen) and docx/pdf/html/md documents, saved under
+    # ~/workspace/agent-files and shared from Nextcloud when
+    # NEXTCLOUD_APP_PASSWORD is set in stack/.env (see office-mcp/server.py).
+    build: ./office-mcp
+    container_name: office-mcp
+    restart: unless-stopped
+    # The host user, so the files it writes in ~/workspace are yours.
+    user: "501:501"
+    depends_on:
+      - image-gen
+    # Hermes uses host networking, so it needs a host port; loopback only.
+    ports:
+      - "127.0.0.1:8095:8000"
+    # Nextcloud through its public URL, as share links must use it.
+    extra_hosts:
+      - "jaraberrocal.readmyblog.org:host-gateway"
+    environment:
+      - HOME=/tmp
+      - CLI_PROXY_API_KEY=${CLI_PROXY_API_KEY}
+      - NEXTCLOUD_URL=https://jaraberrocal.readmyblog.org/nextcloud
+      - NEXTCLOUD_USER=abelardojara
+      - NEXTCLOUD_APP_PASSWORD=${NEXTCLOUD_APP_PASSWORD:-}
+    volumes:
+      - ~/workspace:/home/abelardojara/workspace
+
   heimdall:
     image: linuxserver/heimdall
     container_name: heimdall
