@@ -428,7 +428,10 @@ server {
 
     # Gitlab (^~ for the reason given at /nextcloud/)
     location ^~ /gitlab/ {
-        proxy_pass https://gitlab/gitlab/;
+        # No path here, so the request path is passed on undecoded: the
+        # API takes project paths as owner%2Fname and answers 404 for
+        # owner/name.
+        proxy_pass https://gitlab;
 
         # Use remote real IP, add $server_port to remove port number
         proxy_set_header Host $host:$server_port;
