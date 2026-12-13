@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 import agent_mcp_tools
-from agent_mcp_tools import ALL, OPS, PIN, list_tools, plan, post
+from agent_mcp_tools import ALL, DEV, OPS, PIN, list_tools, plan, post
 
 URL = "http://mcp.test/mcp"
 ORCHESTRATOR = "agent_dHBQk5IXAyMXvWUj3rtqz"
@@ -20,6 +20,12 @@ class PlanTest(unittest.TestCase):
         tools, _ = plan({"id": "x", "tools": [PIN + "drawio"]}, {})
         self.assertIn(ALL + "drawio", tools)
 
+    def test_dev_servers_are_expanded_and_deferred(self):
+        self.assertLessEqual(set(DEV), set(agent_mcp_tools.EXPAND))
+        self.assertLessEqual(set(DEV), set(agent_mcp_tools.DEFER))
+        self.assertLessEqual(set(agent_mcp_tools.DEFER),
+                             set(agent_mcp_tools.ENDPOINTS))
+
     def test_keeps_a_selection(self):
         agent = {"id": "x",
                  "tools": [PIN + "office", "make_chart_mcp_office"]}
@@ -32,10 +38,10 @@ class PlanTest(unittest.TestCase):
         for server in ("filesystem", "shell", "github"):
             self.assertNotIn(ALL + server, tools)
 
-    def test_orchestrator_keeps_read_only_filesystem_and_gets_ops(self):
+    def test_orchestrator_keeps_read_only_filesystem_and_gets_servers(self):
         tools, _ = plan({"id": ORCHESTRATOR, "tools": READ_ONLY_FS}, {})
         self.assertNotIn(ALL + "filesystem", tools)
-        for server in OPS:
+        for server in OPS + DEV:
             self.assertIn(ALL + server, tools)
 
     def test_implementer_gets_full_filesystem(self):

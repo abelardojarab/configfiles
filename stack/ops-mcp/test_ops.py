@@ -1,4 +1,4 @@
-"""Tests that the ops MCP servers stay read-only and off the LAN.
+"""Tests what the ops MCP servers may write, and that all stay off the LAN.
 
 Run in the ops-mcp image, with MLflow's Python (the only one that can
 build the MLflow server) and stack/ mounted for the compose file (from
@@ -124,8 +124,18 @@ class MlflowTest(unittest.TestCase):
             self.assertIsNone(_WRITE_VERB.match(name), name)
 
 
+# Services that run an upstream image and publish a port.
+_UPSTREAM = (
+    "grafana-mcp",
+    "k8s-mcp",
+    "minio-mcp",
+    "drawio-mcp",
+    "gitlab-mcp",
+)
+
+
 class ComposeTest(unittest.TestCase):
-    """The six services as docker-compose.yml sets them."""
+    """The MCP services as docker-compose.yml sets them."""
 
     def test_host_network_ones_bind_the_docker_bridge(self):
         for name in ("ops-mcp", "slurm-mcp"):
@@ -141,7 +151,7 @@ class ComposeTest(unittest.TestCase):
                       _service("ops-mcp"))
 
     def test_published_ports_are_loopback_only(self):
-        for name in ("grafana-mcp", "k8s-mcp", "minio-mcp", "drawio-mcp"):
+        for name in _UPSTREAM:
             lines = _service(name)
             ports = [line for line in lines
                      if re.match(r'- "[\d.:]+:\d+"$', line)]
@@ -151,11 +161,19 @@ class ComposeTest(unittest.TestCase):
                     self.assertTrue(port.startswith('- "127.0.0.1:'), port)
 
     def test_images_are_pinned_by_digest(self):
-        for name in ("grafana-mcp", "k8s-mcp", "minio-mcp", "drawio-mcp"):
+        for name in _UPSTREAM:
             image = next(line for line in _service(name)
                          if line.startswith("image:"))
             with self.subTest(name=name):
                 self.assertRegex(image, r'@sha256:[0-9a-f]{64}"?$')
+
+    def test_gitlab_takes_the_clients_token_and_fixes_its_tools(self):
+        lines = _service("gitlab-mcp")
+        self.assertIn("- REMOTE_AUTHORIZATION=true", lines)
+        toolsets = next(line for line in lines
+                        if "GITLAB_TOOLSETS=" in line)
+        self.assertNotRegex(toolsets, r"[=,](api|all)\b")
+        self.assertIn("- GITLAB_DENIED_TOOLS_REGEX=^discover_tools$$", lines)
 
     def test_write_switches_stay_off(self):
         grafana = " ".join(_service("grafana-mcp"))

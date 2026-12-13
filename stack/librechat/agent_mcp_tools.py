@@ -10,16 +10,19 @@ agent this script:
    tool selected. filesystem, shell and github are never expanded this
    way: an orchestrator's filesystem selection is read-only on purpose,
    shell runs commands, and github has 29 tools nobody selected. Note
-   that jupyter (runs code as the host user) and homeassistant
-   (controls devices) are expanded;
+   that these, which can change things, are expanded:
+   jupyter (runs code as the host user),
+   homeassistant (controls devices),
+   gitlab (changes projects);
 2. gives the implementers read-write filesystem access, so they can
    write files and return paths to the orchestrator that delegated to
    them (orchestrators keep their read-only filesystem tools);
-3. adds the read-only ops servers to orchestrators and implementers;
+3. adds the servers in OPS and DEV to orchestrators and implementers;
 4. marks every tool of the servers in DEFER as deferred: the agent
    gets one tool-search tool and loads them on demand. Home Assistant
-   (67 tools) and the ops servers (142) would otherwise push an agent
-   past the 128 tools OpenAI-style APIs accept in one request.
+   (67 tools), the ops servers (over 140) and those in DEV (gitlab
+   alone has 162) would otherwise push an agent past the 128 tools
+   OpenAI-style APIs accept in one request.
    Deferral is stored per tool name: re-run after a deferred server
    gains tools, or the new ones load up front.
 
@@ -39,9 +42,12 @@ PIN = "sys__server__sys_mcp_"
 ALL = "sys__all__sys_mcp_"
 OPS = ("grafana", "kubernetes", "slurm", "zabbix", "portainer",
        "elasticsearch", "mlflow", "minio")
+DEV = (
+    "gitlab",
+)
 EXPAND = ("drawio", "jupyter", "homeassistant", "brave-search",
-          "firecrawl", "flights", "office", "stocks", "weather") + OPS
-DEFER = ("homeassistant", "jupyter") + OPS
+          "firecrawl", "flights", "office", "stocks", "weather") + OPS + DEV
+DEFER = ("homeassistant", "jupyter") + OPS + DEV
 ORCHESTRATORS = {
     "agent_ew_9LtgbQcQj8DdmrgPdP": "Laguna Orchestrator",
     "agent_dHBQk5IXAyMXvWUj3rtqz": "Gemini Orchestrator",
@@ -66,6 +72,7 @@ ENDPOINTS = {
     "portainer": (GATEWAY + ":18100/servers/portainer/mcp", None),
     "elasticsearch": (GATEWAY + ":18100/servers/elasticsearch/mcp", None),
     "mlflow": (GATEWAY + ":18100/servers/mlflow/mcp", None),
+    "gitlab": ("http://127.0.0.1:18107/mcp", "GITLAB_MCP_TOKEN"),
 }
 
 
@@ -102,7 +109,7 @@ def plan(agent, deferred):
     if agent_id in IMPLEMENTERS:
         add("filesystem")
     if agent_id in ORCHESTRATORS or agent_id in IMPLEMENTERS:
-        for server in OPS:
+        for server in OPS + DEV:
             add(server)
     attached = servers_of(tools)
     for server, names in deferred.items():

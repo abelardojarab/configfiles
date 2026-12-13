@@ -304,6 +304,8 @@ services:
       - JUPYTER_MCP_TOKEN=${OPS_JUPYTER_MCP_TOKEN:-}
       # Home Assistant token "mcp-clients" (librechat.yaml's homeassistant).
       - HA_MCP_TOKEN=${HA_MCP_TOKEN:-}
+      # GitLab token "mcp-clients-server" (librechat.yaml's gitlab).
+      - GITLAB_MCP_TOKEN=${GITLAB_MCP_TOKEN:-}
       - AVIATION_STACK_API_KEY=${AVIATION_STACK_API_KEY}
       - BRAVE_API_KEY=${BRAVE_API_KEY}
       - RAG_API_URL=http://rag_api:8000
@@ -454,6 +456,7 @@ services:
   # port (for Hermes, which uses host networking); none is bound to a
   # LAN address. Tokens come from stack/.env; a server whose token is
   # unset fails at its first call.
+  # Except gitlab-mcp: it is read/write, and holds no token.
   ops-mcp:
     # Zabbix, Elasticsearch, MLflow and Portainer, each started by
     # ops-mcp/launch with its read-only switch on, served at
@@ -553,6 +556,41 @@ services:
       - "127.0.0.1:18105:3001"
     environment:
       - DRAWIO_BASE_URL=https://jaraberrocal.readmyblog.org/drawio/
+
+  gitlab-mcp:
+    # Read/write access to the host's GitLab. It holds no token: each
+    # client sends its own in a Private-Token or Authorization: Bearer
+    # header, and acts as that token's user.
+    image: "zereight050/gitlab-mcp@sha256:\
+      f530560a723099479b75991e3554ee51\
+      acf4932b18be7fa9071ed90cb8123636"
+    container_name: gitlab-mcp
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:18107:3002"
+    # The host's nginx, as for librechat.
+    extra_hosts:
+      - "jaraberrocal.readmyblog.org:host-gateway"
+    environment:
+      - HOST=0.0.0.0
+      - STREAMABLE_HTTP=true
+      - REMOTE_AUTHORIZATION=true
+      - GITLAB_API_URL=https://jaraberrocal.readmyblog.org/gitlab/api/v4
+      # Not "api": its one tool calls any endpoint, past the other
+      # tools' checks.
+      - "GITLAB_TOOLSETS=core,repositories,branches,\
+        merge_requests,issues,pipelines"
+      # It would add more toolsets to a running session, past the list
+      # agent_mcp_tools.py defers.
+      - GITLAB_DENIED_TOOLS_REGEX=^discover_tools$$
+      - MCP_ALLOWED_HOSTS=gitlab-mcp:3002,127.0.0.1:18107
 
   jupyter-mcp:
     # Notebooks and code execution in the host's JupyterLab (127.0.0.1:
