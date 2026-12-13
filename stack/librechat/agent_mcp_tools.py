@@ -13,6 +13,8 @@ agent this script:
    that these, which can change things, are expanded:
    jupyter (runs code as the host user),
    homeassistant (controls devices),
+   grafana (edits dashboards and alerts),
+   zabbix (edits monitoring),
    gitlab (changes projects),
    jenkins (edits and runs jobs);
 2. gives the implementers read-write filesystem access, so they can

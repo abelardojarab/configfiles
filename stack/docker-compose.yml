@@ -14,9 +14,9 @@ services:
     # in a container, so send it to the host's nginx, for share links.
     extra_hosts:
       - "jaraberrocal.readmyblog.org:host-gateway"
-      # The MCP servers that listen on the Docker bridge (ops-mcp and
-      # slurm-mcp, read-only, and jupyter-mcp, which is not) are reached
-      # by this name.
+      # The MCP servers that listen on the Docker bridge (slurm-mcp,
+      # read-only; ops-mcp, read-only but Zabbix; and jupyter-mcp,
+      # which is not) are reached by this name.
       - "host.docker.internal:host-gateway"
     environment:
       - AGENT_CANVAS_BASE_PATH=/canvas
@@ -267,9 +267,9 @@ services:
     # fetch tool can open the site's own links, such as Nextcloud shares.
     extra_hosts:
       - "jaraberrocal.readmyblog.org:host-gateway"
-      # The MCP servers that listen on the Docker bridge (ops-mcp and
-      # slurm-mcp, read-only, and jupyter-mcp, which is not) are reached
-      # by this name.
+      # The MCP servers that listen on the Docker bridge (slurm-mcp,
+      # read-only; ops-mcp, read-only but Zabbix; and jupyter-mcp,
+      # which is not) are reached by this name.
       - "host.docker.internal:host-gateway"
     environment:
       - HOST=0.0.0.0
@@ -452,17 +452,21 @@ services:
       - /etc/passwd:/etc/passwd:ro
       - /etc/group:/etc/group:ro
 
-  # More read-only ops MCP servers for the same apps. Each listens
+  # More ops MCP servers for the same apps, read-only but Zabbix and
+  # Grafana. Each listens
   # either on the Docker bridge address 172.17.0.1 (host networking, for
   # what only listens on the host's loopback) or on a loopback-only host
   # port (for Hermes, which uses host networking); none is bound to a
   # LAN address. Tokens come from stack/.env; a server whose token is
-  # unset fails at its first call.
+  # unset fails at its first call. They ask for no login, so any host
+  # process, or container that reaches the port, can use those tokens,
+  # and with Grafana and Zabbix change things.
   # Except gitlab-mcp: it is read/write, and holds no token.
   # Likewise jenkins-mcp.
   ops-mcp:
     # Zabbix, Elasticsearch, MLflow and Portainer, each started by
-    # ops-mcp/launch with its read-only switch on, served at
+    # ops-mcp/launch with its read-only switch on (Zabbix is
+    # read/write, with a Super admin's token), served at
     # http://172.17.0.1:18100/servers/<name>/mcp.
     build: ./ops-mcp
     container_name: ops-mcp
@@ -494,15 +498,14 @@ services:
       start_period: 1m
 
   grafana-mcp:
-    # Grafana's official server, writes disabled: dashboards, Prometheus
-    # and Loki queries, alerts. Token: a Viewer service account.
+    # Grafana's official server, read/write: dashboards, Prometheus
+    # and Loki queries, alerts. Token: an Editor service account.
     image: "mcp/grafana@sha256:\
       9362bcf6aa0e44e61f645b905cec03fb\
       346a946a34a4dafecd7f3e28d3724014"
     container_name: grafana-mcp
     restart: unless-stopped
     command: ["-t", "streamable-http", "--address", "0.0.0.0:8000",
-              "--disable-write",
               "--allowed-hosts", "grafana-mcp:8000,127.0.0.1:18102"]
     ports:
       - "127.0.0.1:18102:8000"
@@ -629,7 +632,7 @@ services:
 
   jupyter-mcp:
     # Notebooks and code execution in the host's JupyterLab (127.0.0.1:
-    # 8888), for the same apps. Unlike the ops servers it is not
+    # 8888), for the same apps. Unlike most ops servers it is not
     # read-only: agents run code there as the host user. It needs the
     # jupyter-collaboration, jupyter-server-nbmodel and jupyter-mcp-tools
     # extensions in that JupyterLab (see jupyter-mcp/Dockerfile), and

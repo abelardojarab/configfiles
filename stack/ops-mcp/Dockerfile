@@ -1,4 +1,4 @@
-# One gateway for four read-only ops MCP servers, run over stdio so they
+# One gateway for four ops MCP servers, run over stdio so they
 # share one container, one port and one Host check. mcp-proxy starts
 # all four with the container and serves each over streamable HTTP at
 # /servers/<name>/mcp. If one exits while serving, the gateway exits

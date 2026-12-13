@@ -36,7 +36,7 @@ def _service(name):
 
 
 class LaunchTest(unittest.TestCase):
-    """ops-mcp/launch: every server it starts is read-only and alone."""
+    """ops-mcp/launch: servers are alone, and read-only but Zabbix."""
 
     def setUp(self):
         self.launch = (_HERE / "launch").read_text()
@@ -50,9 +50,32 @@ class LaunchTest(unittest.TestCase):
             self.assertEqual(server["args"], [name])
             self.assertIn("exec env -i $base", self.case(name))
 
+    def test_zabbix_is_read_write_but_for_scripts_and_accounts(self):
+        self.assertIn("READ_ONLY=false", self.case("zabbix"))
+        fixed, blocked, allowed = (
+            re.search(rf"""{name}=(['"])(.+?)\1""",
+                      self.case("zabbix")).group(2)
+            for name in ("fixed", "BLACKLIST", "WHITELIST"))
+        blocked = blocked.replace("$fixed", fixed)
+        for method, passes in (("host.get", True), ("hostgroup.create", True),
+                               ("usergroup.get", True),
+                               ("user.login", False), ("User.create", False),
+                               ("token.generate", False),
+                               ("role.update", False),
+                               ("usergroup.update", False),
+                               ("userdirectory.create", False),
+                               ("authentication.update", False),
+                               ("script.execute", False),
+                               ("Script.create", False),
+                               ("script_.execute", False),
+                               ("send_api_request.__call__", False)):
+            with self.subTest(method):
+                self.assertEqual(bool(re.match(allowed, method)
+                                      and not re.match(blocked, method)),
+                                 passes)
+
     def test_read_only_switches(self):
         switches = {
-            "zabbix": ["READ_ONLY=true"],
             "elasticsearch": ["DISABLE_HIGH_RISK_OPERATIONS=true"],
             "mlflow": ["/app/mlflow_readonly.py"],
             "portainer": ["PORTAINER_READ_ONLY=1", "PORTAINER_NO_PROXY=1"],
@@ -181,9 +204,11 @@ class ComposeTest(unittest.TestCase):
         self.assertIn('entrypoint: ["python", "/launch.py"]', lines)
         self.assertIn("- ./jenkins-mcp/launch.py:/launch.py:ro", lines)
 
-    def test_write_switches_stay_off(self):
+    def test_grafana_is_read_write(self):
         grafana = " ".join(_service("grafana-mcp"))
-        self.assertIn('"--disable-write"', grafana)
+        self.assertNotIn("--disable-write", grafana)
+
+    def test_write_switches_stay_off(self):
         minio = " ".join(_service("minio-mcp"))
         self.assertNotRegex(minio, r"--allow-(write|delete|admin)")
         policy = json.loads((_HERE / "minio-readonly.json").read_text())
