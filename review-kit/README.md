@@ -4,8 +4,9 @@ Rules and scripts that check a change before a reviewer sees it. They work in
 any git repository and from any editor or coding agent: the checks are plain
 commands, and three git hooks run them at commit and push time.
 
-Needs git and Python 3. No other dependency. The scripts are written for
-Python 3.8 and later and have been run on 3.13 only.
+Needs Git 2.36 or newer for two-parent merge review, and Python 3. No other
+dependency. The scripts are written for Python 3.8 and later and have been
+run on 3.13 only.
 
 ## What is here
 
@@ -298,8 +299,10 @@ git config reviewkit.maxLines 0
   listed patterns matched, not that the change is correct.
 - The C++ checks have no parser behind them: the map checks know a name is a
   map only when it is declared in the same file.
-- The stack checks need a linear stack. A range with a merge commit is
-  reported as not checked.
+- The gate and local reviewer compare a two-parent merge with Git's automatic
+  merge to show conflict resolutions and manual edits. For octopus merges
+  they show the result against each parent.
+  Stack churn requires linear history and reports a merge range as unchecked.
 - `git push --no-verify` skips the push hook, as it skips every hook.
 - The AI review is only as good as the command behind `reviewCmd`. The gate
   checks that a report exists and has no open High or Medium finding, not

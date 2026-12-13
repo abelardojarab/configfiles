@@ -225,7 +225,8 @@ def review(commit, ctx):
                               ctx["stack_fps"])
     round_no = round_number(ctx["state"], reports)
     previous, delta = NO_PREVIOUS, None
-    if reports and not ctx["full"]:
+    # A range-diff skips merges, so a merge's delta would hide the resolution.
+    if reports and not ctx["full"] and kit.parent_count(commit) < 2:
         previous = read_text(reports[-1][0]).strip()
         reviewed = kit.PROVENANCE_RE.match(previous.splitlines()[0])
         if reviewed:

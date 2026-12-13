@@ -742,6 +742,33 @@ class GateTest(KitTestCase):
         self.assertExit(proc, 1)
         self.assertIn("gate.py", proc.stdout)
 
+    def test_unpublished_merge_resolution_needs_a_gate_pass(self):
+        self.feature()
+        for branch in ("feature", "main"):
+            self.repo.git("checkout", "-q", branch)
+            tip = self.repo.commit(CLEAN_MESSAGE, {"README.txt": branch})
+            self.repo.git("update-ref", "refs/remotes/origin/" + branch, tip)
+        self.repo.git("merge", "feature", check=False)
+        merge = self.repo.commit(CLEAN_MESSAGE, {"README.txt": "main"})
+        self.assertEqual(len(self.repo.git("rev-parse", "HEAD^@").split()), 2)
+        push = "HEAD %s refs/heads/main %s\n" % (merge, tip)
+        args = ("--check-push", "origin", "unused")
+        self.assertExit(self.gate(*args, input_text=push), 1)
+        self.in_repo()
+        self.assertIn("-feature", kit.commit_diff(merge))
+        self.assertIn("README.txt", kit.commit_files(merge))
+        self.assertExit(self.gate("--base", tip), 0)
+        self.assertExit(self.gate(*args, input_text=push), 0)
+
+    def test_clean_merge_excludes_mainline_changes_from_size_check(self):
+        self.feature()
+        self.repo.commit(CLEAN_MESSAGE, {"feature.txt": "new\n"})
+        self.repo.git("checkout", "-q", "main")
+        self.repo.commit(CLEAN_MESSAGE, {"large.txt": numbered(301)})
+        self.repo.git("checkout", "-q", "feature")
+        self.repo.git("merge", "--no-edit", "main")
+        self.assertExit(self.gate(), 0)
+
     def test_check_push_rechecks_message_rules(self):
         remote = os.path.join(self.tmp, "remote.git")
         subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
@@ -1077,6 +1104,24 @@ class LocalReviewTest(KitTestCase):
         self.review_status("all fixes\n")
         self.assertRegex(self.last_prompt(), r"1: +[0-9a-f]+ ! 1: +[0-9a-f]+ "
                          "Add release notes")
+
+    def test_rereviewed_merge_gets_a_full_review(self):
+        self.repo.git("checkout", "-q", "main")
+        self.repo.commit("Add the changelog\n", {"CHANGES.txt": "one\n"})
+        self.repo.git("checkout", "-q", "feature")
+        self.repo.git("merge", "-q", "--no-ff", "--no-commit", "main")
+        self.repo.commit(CLEAN_MESSAGE, {"CHANGES.txt": "edited\n"})
+        self.review_with_open_finding()
+        self.repo.commit(CLEAN_MESSAGE, {"CHANGES.txt": "again\n"},
+                         amend=True)
+        self.in_repo()
+        self.assertEqual(kit.parent_count("HEAD"), 2)
+        proc = self.repo.run("local_review.py")
+        self.assertExit(proc, 0)
+        self.assertIn("round 2/7, full", proc.stdout)
+        seen = self.last_prompt()
+        self.assertIn("(no earlier review of this commit)", seen)
+        self.assertIn("+again", seen)
 
     def test_full_reviews_whole_and_replaces_a_delta_report(self):
         self.review_with_open_finding()

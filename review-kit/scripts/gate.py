@@ -649,7 +649,7 @@ def check_push(remote_name, stdin_text):
                     print("review-kit pre-push: first push (to %s): no "
                           "remote-tracking branch exists yet, so commits on "
                           "%s are not checked." % (remote_name, published[0]))
-            out = kit.git("rev-list", "--no-merges", local_hash, "--not",
+            out = kit.git("rev-list", local_hash, "--not",
                           *published)
             for commit in out.split():
                 if commit not in pushed:

@@ -219,8 +219,8 @@ def merge_base(base, rev="HEAD"):
 
 
 def stack_commits(base_commit, head="HEAD"):
-    """Commits of base_commit..head, oldest first, merges excluded."""
-    return git("rev-list", "--reverse", "--topo-order", "--no-merges",
+    """Commits of base_commit..head, oldest first, including merges."""
+    return git("rev-list", "--reverse", "--topo-order",
                "%s..%s" % (base_commit, head)).split()
 
 
@@ -246,9 +246,28 @@ def subject(text):
     return stripped.splitlines()[0] if stripped else ""
 
 
+def parent_count(rev):
+    """Returns how many parents `rev` has: 0 for a root commit."""
+    return len(git("rev-list", "--parents", "-1", rev).split()) - 1
+
+
+def _commit_changes(rev, *flags):
+    """Returns git's diff output for `rev`.
+
+    A two-parent merge is compared with git's automatic merge, so only
+    conflict resolutions and manual edits show. Any other commit is compared
+    with each of its parents; a root commit with the empty tree.
+    """
+    if parent_count(rev) == 2:
+        return git("show", "--format=", "--no-show-signature",
+                   "--remerge-diff", *flags, rev, "--")
+    # Git cannot reconstruct an octopus merge. Show each parent comparison.
+    return git("diff-tree", "-m", "-r", "--root", "--no-commit-id",
+               *flags, rev, "--")
+
+
 def commit_diff(rev):
-    return git("diff-tree", "-p", "-r", "--root", "--no-commit-id",
-               *DIFF_FLAGS, rev)
+    return _commit_changes(rev, "-p", *DIFF_FLAGS)
 
 
 def range_diff(old, new):
@@ -306,8 +325,7 @@ def changed_files(old, new):
 
 def commit_files(rev):
     """Returns the paths `rev` adds, modifies, renames or deletes."""
-    out = git("diff", "--name-only", "-z", "--no-ext-diff", "-M",
-              rev + "^", rev, "--")
+    out = _commit_changes(rev, "--name-only", "-z", "--no-ext-diff", "-M")
     return [name for name in out.split("\0") if name]
 
 
