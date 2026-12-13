@@ -426,8 +426,8 @@ server {
         }
     }
 
-    # Gitlab
-    location /gitlab/ {
+    # Gitlab (^~ for the reason given at /nextcloud/)
+    location ^~ /gitlab/ {
         proxy_pass https://gitlab/gitlab/;
 
         # Use remote real IP, add $server_port to remove port number
