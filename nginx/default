@@ -484,7 +484,7 @@ server {
     }
 
     # Jenkins
-    location /jenkins {
+    location ^~ /jenkins {  # ^~ for the reason given at /nextcloud/
         # Proxy redirect
         proxy_pass http://jenkins/jenkins;
         proxy_redirect http:// https://;
