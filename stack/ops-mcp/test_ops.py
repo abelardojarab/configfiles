@@ -131,6 +131,7 @@ _UPSTREAM = (
     "minio-mcp",
     "drawio-mcp",
     "gitlab-mcp",
+    "jenkins-mcp",
 )
 
 
@@ -174,6 +175,11 @@ class ComposeTest(unittest.TestCase):
                         if "GITLAB_TOOLSETS=" in line)
         self.assertNotRegex(toolsets, r"[=,](api|all)\b")
         self.assertIn("- GITLAB_DENIED_TOOLS_REGEX=^discover_tools$$", lines)
+
+    def test_jenkins_starts_through_its_launcher(self):
+        lines = _service("jenkins-mcp")
+        self.assertIn('entrypoint: ["python", "/launch.py"]', lines)
+        self.assertIn("- ./jenkins-mcp/launch.py:/launch.py:ro", lines)
 
     def test_write_switches_stay_off(self):
         grafana = " ".join(_service("grafana-mcp"))

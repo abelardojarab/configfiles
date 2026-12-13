@@ -13,7 +13,8 @@ agent this script:
    that these, which can change things, are expanded:
    jupyter (runs code as the host user),
    homeassistant (controls devices),
-   gitlab (changes projects);
+   gitlab (changes projects),
+   jenkins (edits and runs jobs);
 2. gives the implementers read-write filesystem access, so they can
    write files and return paths to the orchestrator that delegated to
    them (orchestrators keep their read-only filesystem tools);
@@ -44,6 +45,7 @@ OPS = ("grafana", "kubernetes", "slurm", "zabbix", "portainer",
        "elasticsearch", "mlflow", "minio")
 DEV = (
     "gitlab",
+    "jenkins",
 )
 EXPAND = ("drawio", "jupyter", "homeassistant", "brave-search",
           "firecrawl", "flights", "office", "stocks", "weather") + OPS + DEV
@@ -73,6 +75,8 @@ ENDPOINTS = {
     "elasticsearch": (GATEWAY + ":18100/servers/elasticsearch/mcp", None),
     "mlflow": (GATEWAY + ":18100/servers/mlflow/mcp", None),
     "gitlab": ("http://127.0.0.1:18107/mcp", "GITLAB_MCP_TOKEN"),
+    # Lists its tools without a login.
+    "jenkins": ("http://127.0.0.1:18108/mcp", None),
 }
 
 

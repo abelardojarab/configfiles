@@ -306,6 +306,8 @@ services:
       - HA_MCP_TOKEN=${HA_MCP_TOKEN:-}
       # GitLab token "mcp-clients-server" (librechat.yaml's gitlab).
       - GITLAB_MCP_TOKEN=${GITLAB_MCP_TOKEN:-}
+      # Jenkins token "mcp-clients" (librechat.yaml's jenkins).
+      - JENKINS_MCP_TOKEN=${JENKINS_MCP_TOKEN:-}
       - AVIATION_STACK_API_KEY=${AVIATION_STACK_API_KEY}
       - BRAVE_API_KEY=${BRAVE_API_KEY}
       - RAG_API_URL=http://rag_api:8000
@@ -457,6 +459,7 @@ services:
   # LAN address. Tokens come from stack/.env; a server whose token is
   # unset fails at its first call.
   # Except gitlab-mcp: it is read/write, and holds no token.
+  # Likewise jenkins-mcp.
   ops-mcp:
     # Zabbix, Elasticsearch, MLflow and Portainer, each started by
     # ops-mcp/launch with its read-only switch on, served at
@@ -591,6 +594,38 @@ services:
       # agent_mcp_tools.py defers.
       - GITLAB_DENIED_TOOLS_REGEX=^discover_tools$$
       - MCP_ALLOWED_HOSTS=gitlab-mcp:3002,127.0.0.1:18107
+
+  jenkins-mcp:
+    # Read/write access to the host's Jenkins. It holds no token: each
+    # client sends its own in x-jenkins-username and x-jenkins-password
+    # headers. --jenkins-url is only the default: a client's
+    # x-jenkins-url header overrides it.
+    image: "ghcr.io/lanbaoshen/mcp-jenkins@sha256:\
+      ad7a601ed591d34869219861ac3e6ee7\
+      cf8646995be2ac75b5687812e9316a74"
+    container_name: jenkins-mcp
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:18108:9887"
+    extra_hosts:
+      - "jaraberrocal.readmyblog.org:host-gateway"
+    volumes:
+      - ./jenkins-mcp/launch.py:/launch.py:ro
+    # Leaves out the tools that run code on the Jenkins controller
+    # directly (jenkins-mcp/launch.py).
+    entrypoint: ["python", "/launch.py"]
+    command:
+      - --transport=streamable-http
+      - --host=0.0.0.0
+      - --jenkins-url=https://jaraberrocal.readmyblog.org/jenkins
+      - --jenkins-timeout=30
 
   jupyter-mcp:
     # Notebooks and code execution in the host's JupyterLab (127.0.0.1:
