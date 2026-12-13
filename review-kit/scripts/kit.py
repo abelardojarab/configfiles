@@ -13,7 +13,6 @@ Exit codes:
   0  settings printed
   2  not inside a git work tree, or a setting is invalid
 """
-import collections
 import functools
 import hashlib
 import os
@@ -511,20 +510,6 @@ def changed_line_count(diff):
                for line in hunk[4] if line.startswith(("+", "-")))
 
 
-def patch_lines(diff):
-    """{path: [+/- lines]} per file."""
-    files = {}
-    for old, new, hunks in sections(diff):
-        path = new or old
-        if path is None:
-            continue
-        bucket = files.setdefault(path, [])
-        for hunk in hunks:
-            bucket.extend(line.rstrip() for line in hunk[4]
-                          if line.startswith(("+", "-")))
-    return files
-
-
 # ---------------------------------------------------------------- messages
 
 SCISSORS = re.compile(r"^# -+ >8 -+$")
@@ -657,22 +642,10 @@ def message_problems(text):
 # ---------------------------------------------------------------- fingerprint
 
 def fingerprint(message_text, diff):
-    """12 hex characters over the message body and the net patch lines.
-
-    Each file contributes its net added and removed lines as multisets, so
-    hunk positions, context and the order git aligns a moved line in do not
-    count, and a rebase that leaves body and patch alone keeps the value.
-    """
+    """Hash the normalized message body and ordered patch for review reuse."""
     digest = hashlib.sha256(message_body(message_text).encode("utf-8"))
-    for path, lines in sorted(patch_lines(diff).items()):
-        added = collections.Counter(l[1:] for l in lines if l.startswith("+"))
-        removed = collections.Counter(l[1:] for l in lines
-                                      if l.startswith("-"))
-        net = sorted(["+" + l for l in (added - removed).elements()]
-                     + ["-" + l for l in (removed - added).elements()])
-        if net:
-            digest.update(("\0" + path + "\n" + "\n".join(net))
-                          .encode("utf-8"))
+    digest.update(b"\0")
+    digest.update(diff.encode("utf-8"))
     return digest.hexdigest()[:12]
 
 

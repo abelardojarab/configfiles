@@ -164,6 +164,15 @@ class FingerprintTest(KitTestCase):
                          {"order.txt": "total\nprice\ntax\n"}, amend=True)
         self.assertNotEqual(kit.fingerprint_of("HEAD"), body_changed)
 
+    def test_review_key_changes_when_directives_are_reordered(self):
+        self.feature()
+        self.repo.commit(CLEAN_MESSAGE, {"routes": "first\nsecond\n"})
+        self.in_repo()
+        reviewed = kit.fingerprint_of("HEAD")
+        self.repo.commit(CLEAN_MESSAGE, {"routes": "second\nfirst\n"},
+                         amend=True)
+        self.assertNotEqual(kit.fingerprint_of("HEAD"), reviewed)
+
     def test_fingerprint_is_twelve_hex_characters(self):
         self.in_repo()
         value = kit.fingerprint_of("HEAD")
@@ -708,13 +717,13 @@ class GateTest(KitTestCase):
         self.feature()
         self.repo.commit(CLEAN_MESSAGE, {"notes.txt": "fixes\n"})
 
-        def push_check():
-            line = "refs/heads/feature %s refs/heads/feature %s\n" % (
-                self.repo.head(), ZERO)
+        def push_check(source="refs/heads/feature", dest="refs/heads/feature"):
+            line = "%s %s %s %s\n" % (source, self.repo.head(), dest, ZERO)
             return self.gate("--check-push", "origin", remote,
                              input_text=line)
 
-        self.assertExit(push_check(), 1)
+        self.assertExit(push_check("HEAD"), 1)
+        self.assertExit(push_check(dest="refs/for/main"), 1)
         self.assertExit(self.gate(), 0)
         self.assertExit(push_check(), 0)
 
@@ -723,6 +732,8 @@ class GateTest(KitTestCase):
         self.repo.git("push", "-q", "origin", "main")
         self.repo.git("checkout", "-q", "feature")
         self.repo.git("rebase", "-q", "origin/main")
+        self.assertExit(push_check(), 1)
+        self.assertExit(self.gate(), 0)
         self.assertExit(push_check(), 0)
 
         self.repo.commit(CLEAN_MESSAGE, {"notes.txt": "fixes and more\n"},
@@ -739,13 +750,12 @@ class GateTest(KitTestCase):
         self.feature()
         self.repo.commit(CLEAN_MESSAGE, {"notes.txt": "fixes\n"})
         self.assertExit(self.gate(), 0)
-        self.repo.commit(CLEAN_MESSAGE + "\nCo-authored-by: Copilot "
-                         "<bot@example.com>\n", amend=True)
+        self.repo.git("config", "reviewkit.requireTrailers", "Reviewed-by")
         line = "refs/heads/feature %s refs/heads/feature %s\n" % (
             self.repo.head(), ZERO)
         proc = self.gate("--check-push", "origin", remote, input_text=line)
         self.assertExit(proc, 1)
-        self.assertIn("forbidMessage", proc.stdout)
+        self.assertIn("Reviewed-by", proc.stdout)
         self.assertNotIn("No gate pass", proc.stdout)
 
     def test_check_push_skips_commits_another_remote_has(self):

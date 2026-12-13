@@ -87,8 +87,9 @@ a review done in the same session that wrote the code does not stand in for
 one: it reviews its own assumptions. The gate rejects a report without the
 runner's first line or under 400 characters.
 
-A report is keyed by the commit's fingerprint (message body plus net patch
-lines), so a rebase alone keeps it valid and any edit voids it.
+A report is keyed by the normalized message body and ordered patch. A rebase
+can reuse the report when both match. The push still needs a gate pass for
+the new commit IDs.
 
 Don't skip `scripts/local_review.py` or the gate to avoid a side effect of
 running them (a slow build, an automatic upload): skipping avoids only the

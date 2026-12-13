@@ -25,10 +25,10 @@ whose message has more than reviewkit.maxWords words above its first
 touches reviewkit.impactPaths without a collapsed Production impact block,
 are printed without failing. On a
 pass it writes a stamp to <stateDir>/gate_pass/ that the pre-push check
-accepts for 7 days while the commits keep their fingerprints.
+accepts for 7 days for those exact commits.
 
 With --check-push it reads git's pre-push lines on stdin and accepts the
-push only when one stamp younger than 7 days holds the fingerprint of every
+push only when one stamp younger than 7 days holds the full object ID of every
 commit being pushed, and every such commit's message still passes the
 commit message rules; it then records each fingerprint in
 <stateDir>/pushed/, where local_review.py starts counting review rounds.
@@ -610,8 +610,7 @@ def run_gate(base_arg):
     path = os.path.join(state, "gate_pass", stamp_key(commits) + ".json")
     kit.write_atomic(path, json.dumps(stamp, indent=1, sort_keys=True) + "\n")
     print("PASS on the mechanical checks, recorded in %s. The pre-push hook "
-          "accepts these commits for 7 days while their fingerprints stay "
-          "the same." % path)
+          "accepts these exact commits for 7 days." % path)
     print("Still to do by hand: verify the manual checklist each truth audit "
           "printed above, sentence by sentence.")
     return 0
@@ -639,9 +638,10 @@ def check_push(remote_name, stdin_text):
             parts = line.split()
             if len(parts) < 4:
                 continue
-            local_ref, local_hash = parts[0], parts[1]
-            if (not local_ref.startswith("refs/heads/")
-                    or ZERO_HASH.match(local_hash)):
+            local_ref, local_hash, remote_ref = parts[:3]
+            branch = (local_ref.startswith("refs/heads/")
+                      or remote_ref.startswith("refs/heads/"))
+            if not branch or ZERO_HASH.match(local_hash):
                 continue
             if published is None:
                 published, first_push = published_history()
@@ -657,7 +657,6 @@ def check_push(remote_name, stdin_text):
         if not pushed:
             return 0
         state = kit.state_dir()
-        fps = {c: kit.fingerprint_of(c) for c in pushed}
         msg_problems = {}
         for commit in pushed:
             problems = kit.message_problems(kit.message(commit))
@@ -667,20 +666,21 @@ def check_push(remote_name, stdin_text):
         print("review-kit pre-push: cannot check the push: %s" % exc)
         return 1
     stamps = load_stamps(state)
-    wanted = set(fps.values())
-    covered = any(wanted <= set((s.get("commits") or {}).values())
-                  for s in stamps)
+    wanted = set(pushed)
+    covered = next((stamp["commits"] for stamp in stamps
+                    if wanted <= set(stamp.get("commits") or {})), None)
     if covered and not msg_problems:
         # local_review.py counts review rounds from the last pushed version.
-        for fp in wanted:
+        for commit in wanted:
+            fp = covered[commit]
             kit.write_atomic(os.path.join(state, "pushed", fp), "")
         return 0
     stamped = set()
     for stamp in stamps:
-        stamped |= set((stamp.get("commits") or {}).values())
+        stamped |= set(stamp.get("commits") or {})
     print("review-kit pre-push: push blocked.")
     if not covered:
-        missing = [c for c in pushed if fps[c] not in stamped]
+        missing = [commit for commit in pushed if commit not in stamped]
         if missing:
             print("No gate pass from the last 7 days covers these commits:")
             for commit in missing:

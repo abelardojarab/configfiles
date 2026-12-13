@@ -60,8 +60,8 @@ git config --global reviewkit.home "$REVIEWKIT_HOME"
 | Before asking for review of a stack, by hand | `FULL=1 local_review.py`, then `stack_audit.py` | `stack_audit.py` exits non-zero |
 | `git push` (pre-push) | The pushed commits passed `gate.py` in their current form | Yes |
 
-A gate pass is recorded per commit fingerprint (message body plus net patch
-lines), so a rebase keeps it and any edit voids it.
+A gate pass covers the exact commit IDs recorded together. Run the gate again
+after a rebase or amend that changes a commit ID.
 
 The push check covers the commits that no remote has yet, so history fetched
 from one remote can be pushed to another (a fork) without a pass. Before a
