@@ -284,10 +284,10 @@ services:
       - ALLOW_REGISTRATION=false
       - ALLOW_EMAIL_LOGIN=true
       - SEARCH=false
-      - CREDS_KEY=ccc1e562df3904c8dd316d8cc426ba02a71f12d19bd54201b5bee9d0475a03f0
-      - CREDS_IV=5d797dd0be8c670df1384dd6b2dbcdf0
-      - JWT_SECRET=ae246ea3499c911bda5d85254a9f313681781fca2dbd3b2030665b219dc61ca2
-      - JWT_REFRESH_SECRET=fbc13972aabe4a14e54fdad62004084129e82f2a23608f56187518a630748116
+      - CREDS_KEY=${LIBRECHAT_CREDS_KEY:?set it in stack/.env}
+      - CREDS_IV=${LIBRECHAT_CREDS_IV:?set it in stack/.env}
+      - JWT_SECRET=${LIBRECHAT_JWT_SECRET:?set it in stack/.env}
+      - JWT_REFRESH_SECRET=${LIBRECHAT_JWT_REFRESH_SECRET:?set it in stack/.env}
       - GOOGLE_KEY=${GOOGLE_KEY}
       - ANTHROPIC_KEY=${ANTHROPIC_KEY}
       - CLI_PROXY_API_KEY=${CLI_PROXY_API_KEY}
@@ -881,7 +881,7 @@ services:
       - MYSQL_PORT=3306
       - MYSQL_DATABASE=guacamole_db
       - MYSQL_USER=guacuser
-      - MYSQL_PASSWORD=guacpass
+      - MYSQL_PASSWORD=${GUACAMOLE_MYSQL_PASSWORD:?set it in stack/.env}
     networks:
       - guacnet
 
@@ -917,7 +917,7 @@ services:
     extra_hosts:
       - "jaraberrocal.readmyblog.org:host-gateway"
     environment:
-      - MYSQL_PASSWORD=qitlrtsx
+      - MYSQL_PASSWORD=${NEXTCLOUD_MYSQL_PASSWORD:?set it in stack/.env}
       - MYSQL_DATABASE=nextcloud
       - MYSQL_USER=nextcloud
       - MYSQL_HOST=192.168.3.2
@@ -1020,7 +1020,7 @@ services:
     restart: unless-stopped
     environment:
       - POSTGRES_USER=mlflow
-      - POSTGRES_PASSWORD=mlflowpass
+      - POSTGRES_PASSWORD=${MLFLOW_POSTGRES_PASSWORD:?set it in stack/.env}
       - POSTGRES_DB=mlflow
     volumes:
       - ~/containers/mlflow/db:/var/lib/postgresql/data
@@ -1034,7 +1034,7 @@ services:
       - "9001:9001"  # Web UI for managing buckets
     environment:
       - MINIO_ROOT_USER=admin
-      - MINIO_ROOT_PASSWORD=qitlrtsx
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:?set it in stack/.env}
       - MINIO_BROWSER_REDIRECT_URL=https://jaraberrocal.readmyblog.org/minio/ui
     command: server /data --console-address ":9001"
     volumes:
@@ -1072,11 +1072,11 @@ services:
       mlflow server
       --host 0.0.0.0
       --port 5002
-      --backend-store-uri postgresql://mlflow:mlflowpass@mlflow-db:5432/mlflow
+      --backend-store-uri postgresql://mlflow:${MLFLOW_POSTGRES_PASSWORD}@mlflow-db:5432/mlflow
       --default-artifact-root s3://mlflow/
     environment:
       - AWS_ACCESS_KEY_ID=admin
-      - AWS_SECRET_ACCESS_KEY=qitlrtsx
+      - AWS_SECRET_ACCESS_KEY=${MINIO_ROOT_PASSWORD:?set it in stack/.env}
       - MLFLOW_S3_ENDPOINT_URL=http://minio:9000
       # nginx proxies with `proxy_set_header Host $host`, so the tracking
       # server sees the public domain as the Host header. MLflow 3.5+'s
@@ -1411,11 +1411,12 @@ services:
       # Pinned rather than left to itzg's auto-generated random default --
       # that value rotates on every container recreate (confirmed
       # 2026-09-13, broke villager-bridge's saved RCON auth), which is
-      # unworkable for a service that needs to reconnect reliably. Not a
-      # secret pulled from anywhere -- just a fixed value chosen for this
-      # internal container-to-container connection (RCON is only reachable
-      # from inside the docker network, never exposed to a host port).
-      - RCON_PASSWORD=vgai-rcon-9f2b7d
+      # unworkable for a service that needs to reconnect reliably. A
+      # fixed value, set in stack/.env, for this internal connection
+      # (RCON is only reachable from inside the docker network, never
+      # exposed to a host port). ai-bots reads its own copy from
+      # ~/containers/villager-bridge/secrets.js: change both together.
+      - RCON_PASSWORD=${MINECRAFT_RCON_PASSWORD:?set it in stack/.env}
       - ENABLE_RCON=true
       # 2026-09-13: switched VERSION from a pinned 1.20.1 to LATEST, and
       # dropped kubejs/rhino/architectury-api + viafabric. The original
