@@ -18,6 +18,18 @@ class jenkins_agent (
   if $hostname in $agent_secrets {
     $secret = $agent_secrets[$hostname]
 
+    # The agent loads classes the controller compiled for Java 21, and the
+    # default java is older on some hosts, so the unit names this one.
+    $java_arch = $facts['os']['architecture'] ? {
+      'aarch64' => 'arm64',
+      default   => $facts['os']['architecture'],
+    }
+    $java = "/usr/lib/jvm/java-21-openjdk-${java_arch}/bin/java"
+
+    package { 'openjdk-21-jre-headless':
+      ensure => installed,
+    }
+
     file { '/opt/jenkins':
       ensure => directory,
       owner  => 'jenkins',
@@ -47,7 +59,7 @@ class jenkins_agent (
 
         [Service]
         User=jenkins
-        ExecStart=java -jar /opt/jenkins/agent.jar -url ${jenkins_url} -secret ${secret} -name ${hostname} -webSocket -workDir "/home/jenkins"
+        ExecStart=${java} -jar /opt/jenkins/agent.jar -url ${jenkins_url} -secret ${secret} -name ${hostname} -webSocket -workDir "/home/jenkins"
         Restart=always
         RestartSec=10
         StartLimitInterval=0
@@ -55,6 +67,7 @@ class jenkins_agent (
         [Install]
         WantedBy=multi-user.target
         | EOT
+      require => Package['openjdk-21-jre-headless'],
       notify  => [Exec['jenkins-agent-daemon-reload'], Service['jenkins-agent']],
     }
 
