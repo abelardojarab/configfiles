@@ -1,0 +1,255 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["mcp==2.3.0"]
+# ///
+"""Stdio MCP server that hands a coding task to aider on Gemini.
+
+Claude Code and opencode cannot use cli-proxy-api's Antigravity Gemini
+models themselves: Antigravity answers their system prompts with a 429.
+aider's prompt passes, so this server runs the aider-gemini wrapper (on
+PATH on the host and in code-server) once per task, in the caller's
+working directory, and returns aider's reply and the diff of the files
+it was given. The caller's own model never reaches Gemini; the task
+text does.
+
+The client starts it over stdio, so aider sees the same files the
+client does: `uv run --script server.py`. One aider run at a time,
+since every run shares one Gemini account and a rejected request puts
+that account in a cooldown for all of them. The lock file sits next to
+this file, which the host and code-server both run from the same
+mounted path, so one lock covers both.
+
+aider runs without git (it never commits or touches .gitignore) and
+keeps its history files in a temporary directory, not in workdir.
+"""
+
+import difflib
+import fcntl
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+
+from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
+
+_COMMAND = "aider-gemini"
+_TIMEOUT = 900
+_LOCK_WAIT = 300
+_LOCK_FILE = pathlib.Path(__file__).resolve().parent / ".aider-mcp.lock"
+_MAX_TASK = 20_000
+_MAX_OUTPUT = 40_000
+# --no-git: otherwise --yes-always accepts aider's offer to run git init
+# and write a .gitignore in a directory outside any repository. It also
+# turns off aider's repository map, so the caller names the files.
+_FLAGS = ["--yes-always", "--no-git", "--map-tokens", "0",
+          "--no-check-update", "--no-analytics", "--no-stream",
+          "--no-pretty", "--no-fancy-input", "--no-show-release-notes",
+          "--no-suggest-shell-commands", "--no-restore-chat-history"]
+# aider prints each LLM error on a line of its own, then "Retrying in"
+# when it will try again; it prints "Applied edit to <path>" per edit.
+_ERROR_LINE = re.compile(r"^litellm\.(\w+Error)\b", re.MULTILINE)
+_RETRY_LINE = re.compile(r"^Retrying in ", re.MULTILINE)
+_APPLIED_LINE = re.compile(r"^Applied edit to (.+)$", re.MULTILINE)
+
+mcp = MCPServer(
+    "aider-gemini",
+    instructions=(
+        "Hands one well-specified coding task to aider running on Gemini "
+        "4 Neon (xhigh effort). Name the files it may edit; it edits "
+        "them in place, never uses git, and returns its reply and the "
+        "diff. Runs one task at a time; review the diff before relying "
+        "on it."),
+)
+
+
+def _inside(workdir, name):
+    """Return name resolved under workdir.
+
+    Raises ValueError if it is outside workdir or is a directory.
+    """
+    path = (workdir / name).resolve()
+    if not path.is_relative_to(workdir):
+        raise ValueError(f"{name!r} is outside workdir {workdir}")
+    if path.is_dir():
+        raise ValueError(f"{name!r} is a directory, not a file")
+    return path
+
+
+def _read(path):
+    """Return a file's text, or "" when it does not exist yet."""
+    try:
+        return path.read_text(errors="replace")
+    except FileNotFoundError:
+        return ""
+
+
+def _lock():
+    """Take the run lock shared by the host and code-server; return it.
+
+    Raises ValueError when another run holds it for over _LOCK_WAIT
+    seconds. The lock is released when the returned file is closed.
+    """
+    # Returned open: the caller's with block closes it, which unlocks.
+    handle = open(_LOCK_FILE, "a")  # noqa: SIM115
+    deadline = time.monotonic() + _LOCK_WAIT
+    while True:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return handle
+        except BlockingIOError:
+            if time.monotonic() > deadline:
+                handle.close()
+                raise ValueError(
+                    f"another aider task is still running after "
+                    f"{_LOCK_WAIT}s; try again later") from None
+            time.sleep(2)
+
+
+def _tail(text):
+    """Return the last _MAX_OUTPUT characters of text, marked if cut."""
+    if len(text) <= _MAX_OUTPUT:
+        return text
+    return "... (start cut)\n" + text[-_MAX_OUTPUT:]
+
+
+def _diff(root, before):
+    """Return the unified diff of each file in before against it now.
+
+    Lines without a final newline get diff's marker for that. A diff
+    over _MAX_OUTPUT characters is cut; the files hold all of it.
+    """
+    lines = []
+    for path, text in before.items():
+        name = path.relative_to(root)
+        for line in difflib.unified_diff(
+                text.splitlines(keepends=True),
+                _read(path).splitlines(keepends=True),
+                fromfile=f"a/{name}", tofile=f"b/{name}"):
+            if not line.endswith("\n"):
+                line += "\n\\ No newline at end of file\n"
+            lines.append(line)
+    diff = "".join(lines)
+    if len(diff) > _MAX_OUTPUT:
+        diff = diff[:_MAX_OUTPUT] + "\n... (cut; see the files)\n"
+    return diff or "(no changes to the listed files)\n"
+
+
+def _gave_up(output):
+    """Return the LLM error aider stopped on, or None if it did not.
+
+    aider exits 0 even when it gives up, so the sign is an error line
+    with no "Retrying in" line after it.
+    """
+    errors = list(_ERROR_LINE.finditer(output))
+    if not errors:
+        return None
+    retries = [match.start() for match in _RETRY_LINE.finditer(output)]
+    if retries and retries[-1] > errors[-1].start():
+        return None
+    return errors[-1].group(1)
+
+
+def _unlisted(output, editable):
+    """Return the paths aider says it edited that are not in editable.
+
+    aider resolves an edit's path against the files' directory (one
+    file) or their common path, as aider.utils.find_common_root does.
+    """
+    if len(editable) == 1:
+        base = editable[0].parent
+    else:
+        base = pathlib.Path(os.path.commonpath(editable))
+    return sorted({name for name in _APPLIED_LINE.findall(output)
+                   if (base / name).resolve() not in editable})
+
+
+def _run(argv, root):
+    """Run aider; return (exit code or None on timeout, its output).
+
+    stderr goes into stdout, so the lines keep the order aider wrote.
+    """
+    # A wide console keeps aider from wrapping the lines parsed above.
+    env = dict(os.environ, COLUMNS="10000")
+    try:
+        done = subprocess.run(argv, cwd=root, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True,
+                              errors="replace", timeout=_TIMEOUT, env=env,
+                              stdin=subprocess.DEVNULL, check=False)
+    except subprocess.TimeoutExpired as expired:
+        output = expired.stdout or ""
+        if isinstance(output, bytes):
+            output = output.decode(errors="replace")
+        return None, output.strip()
+    return done.returncode, done.stdout.strip()
+
+
+_EDITS = ToolAnnotations(readOnlyHint=False, destructiveHint=True)
+
+
+@mcp.tool(annotations=_EDITS)
+def aider_code(task: str, workdir: str, files: list[str],
+               read_only_files: list[str] | None = None) -> str:
+    """Run aider on Gemini once: it edits files under workdir for task.
+
+    files are the paths, relative to workdir, aider may edit or create;
+    read_only_files it may only read. Returns aider's reply followed by
+    the unified diff of files. Raises ValueError for an empty or too
+    long task, a workdir that is not a directory, a path outside
+    workdir or naming a directory, aider missing or another run
+    holding the lock; and, with the diff so far, for a timeout, aider
+    failing or giving up on an LLM error (saying when Gemini
+    rate-limited it), or aider editing a file not in files.
+    """
+    if not task.strip() or len(task) > _MAX_TASK:
+        raise ValueError(f"task must be 1 to {_MAX_TASK} characters")
+    root = pathlib.Path(workdir).resolve()
+    if not root.is_dir():
+        raise ValueError(f"workdir is not a directory: {workdir}")
+    if not files:
+        raise ValueError("name at least one file aider may edit")
+    # Without duplicates: aider's root for one file differs from many.
+    editable = list(dict.fromkeys(
+        _inside(root, name) for name in files))
+    readable = list(dict.fromkeys(
+        _inside(root, name) for name in read_only_files or []))
+    command = shutil.which(_COMMAND)
+    if not command:
+        raise ValueError(f"{_COMMAND} is not on PATH")
+    with _lock(), tempfile.TemporaryDirectory() as scratch:
+        before = {path: _read(path) for path in editable}
+        # "Task:" first: aider runs a message starting with / or ! as
+        # one of its commands, and ! or /run as a shell command.
+        argv = [command, *_FLAGS,
+                "--chat-history-file", os.path.join(scratch, "chat.md"),
+                "--input-history-file", os.path.join(scratch, "input"),
+                "--message", f"Task: {task}"]
+        for path in editable:
+            argv += ["--file", str(path)]
+        for path in readable:
+            argv += ["--read", str(path)]
+        code, output = _run(argv, root)
+        diff = _diff(root, before)
+    report = f"{_tail(output)}\n\n--- diff ---\n{diff}"
+    if code is None:
+        raise ValueError(f"aider took over {_TIMEOUT}s.\n{report}")
+    error = _gave_up(output)
+    if code != 0 or error:
+        hint = ""
+        if error == "RateLimitError":
+            hint = ("Gemini rate-limited the request; the shared account "
+                    "may be cooling down for 1-2 minutes.\n")
+        detail = f"exit {code}, {error}" if error else f"exit {code}"
+        raise ValueError(f"aider failed ({detail}).\n{hint}{report}")
+    unlisted = _unlisted(output, editable)
+    if unlisted:
+        raise ValueError(f"aider also edited files not in files: "
+                         f"{', '.join(unlisted)}.\n{report}")
+    return report
+
+
+if __name__ == "__main__":
+    mcp.run("stdio")
