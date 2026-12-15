@@ -60,7 +60,9 @@ their current form. The gate fails on any of:
   type (`reviewkit.defaultLinters`). A missing tool is reported and skipped.
 * With an AI reviewer configured: a commit without a clean local review. Any
   High or Medium finding that is neither fixed nor moved under `## Declined`
-  with a reason blocks. So does a declined reason under 20 characters, or one
+  with a reason blocks. The review rates a stated lens or repository rule
+  broken on a touched line Medium, so language-lens violations block like
+  defects. So does a declined reason under 20 characters, or one
   that cites a `Class::member` found neither in the stack's code nor in the
   tree.
 

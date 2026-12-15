@@ -46,7 +46,10 @@ C. **Independent reviewer lens.** Every numbered check under "Independent
 D. **Lenses.** The lenses below (the common ones and the ones for the
    languages in the diff), plus any contributor or style rules the repository
    itself carries (AGENTS.md, CONTRIBUTING, linter configuration). A violation on an added or edited
-   line counts even when older lines of the file do the same.
+   line counts even when older lines of the file do the same. A rule a lens
+   or the repository states, broken on such a line, is Medium, so it blocks
+   the push like a defect; a point the lens words as a preference ("prefer",
+   "consider") and style no rule states are Low.
 E. **Truth.** Every comment the diff adds and every sentence of the message
    is true of the code at {{SHORT}} and at this position in the stack. A
    sentence about a later commit's behavior, or about something not merged
