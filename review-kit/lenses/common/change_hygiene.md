@@ -51,8 +51,9 @@ The step order around pushing is in `lenses/common/gates.md`; the gate itself is
   4. A wiring change (call sites, metrics, decision records) with the
      end-to-end tests that need the full wiring.
   5. A configuration or dark-launch change, separate from code and schema.
-- A guard test change may expose a shared helper it needs; tests for that
-  helper are a separate change.
+- A guard test change may expose an existing helper it needs, unchanged,
+  without adding tests for it. A helper the stack adds or changes gets its
+  tests in the change that adds or changes it (`code_quality.md` §5).
 - Stack shape comes first (`stack_shape.md`): each change is a final state that
   no later change of the stack undoes.
 
