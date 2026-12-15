@@ -1,0 +1,20 @@
+#!/bin/sh
+# Aider against cli-proxy-api's Gemini models, as code-server's
+# stack/code-server/aider-gemini: it starts on Gemini 4 Neon, xhigh
+# effort; /model carbon switches the chat to Gemini 4 Carbon, high
+# effort, and /model neon back. Hermes uses host networking, so
+# cli-proxy-api is the host's port 8317, not its name on the stack's
+# network. The key comes from CLI_PROXY_API_KEY, which
+# ~/.hermes/config.yaml passes from ~/.hermes/.env to the aider-gemini
+# MCP server, which runs this.
+#
+# --no-show-model-warnings: the proxied models are not in aider's
+# known-models list, so without it every run stops at an interactive
+# "Open documentation url?" prompt.
+# --no-detect-urls: keeps a model from making aider fetch every
+# URL-like string it writes into the chat.
+export OPENAI_API_BASE="http://127.0.0.1:8317/v1"
+export OPENAI_API_KEY="${CLI_PROXY_API_KEY:?set in ~/.hermes/.env}"
+exec aider --alias neon:openai/gemini-4-neon-xhigh \
+  --alias carbon:openai/gemini-4-carbon-high --model neon \
+  --no-show-model-warnings --no-detect-urls "$@"

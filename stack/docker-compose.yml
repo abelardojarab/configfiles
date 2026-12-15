@@ -1285,7 +1285,7 @@ services:
   # litellm-claude-proxy (same backend the orchestrator/orchestrator-gemini/
   # orchestrator-qwen subagents use), API key in ~/.hermes/.env.
   hermes:
-    # Upstream image plus the opencode, codex and Claude Code CLIs,
+    # Upstream image plus the opencode, codex, Claude Code and aider CLIs,
     # kubectl, helm and the Docker CLI.
     build: ./hermes
     image: hermes-agent-tools
