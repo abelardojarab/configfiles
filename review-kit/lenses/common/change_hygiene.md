@@ -15,7 +15,9 @@ The step order around pushing is in `lenses/common/gates.md`; the gate itself is
   block the other, and a larger change takes more review rounds.
 - Schema changes (messages, fields, enum values, schema comments) go in their
   own change, never mixed with code or configuration
-  (`lenses/protobuf/protobuf.md` for protobuf schemas).
+  (`lenses/protobuf/protobuf.md` for protobuf schemas). One exception: a
+  comment-only schema edit that fixes a comment this change's own rename or
+  removal made stale goes in this change (`code_quality.md` §1).
 - A removal (a public function, a flag, a default, an overload, an
   accepted input) is the stated purpose of its own change, never a side
   effect of another. A removal callers can see is deprecated first where

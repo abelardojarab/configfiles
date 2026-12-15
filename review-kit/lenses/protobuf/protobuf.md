@@ -7,7 +7,10 @@ reads them. Baseline: https://protobuf.dev/programming-guides/style/.
 
 - Messages, fields, enum values and schema comments go in their own change,
   immediately below the code change that reads them, never mixed with code or
-  configuration (`lenses/common/change_hygiene.md` §1).
+  configuration (`lenses/common/change_hygiene.md` §1). The exception is a
+  comment-only edit that fixes a schema comment this change's own rename or
+  removal made stale: it goes in this change, so no commit leaves the
+  comment wrong.
 - No dead fields, messages or enum values: never add one with no reader in
   the stack of changes or the frontend. `scripts/gate.py` blocks an added
   enum value that the stack's non-test code uses nowhere, or only in `==`/`!=`
