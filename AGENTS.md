@@ -84,6 +84,16 @@ review-kit/scripts/gate.py
   the two checklists in `review-kit/lenses/common/review_lens.md` on the
   final diff and answer each check in one line in your reply.
 
+## After pushing
+
+- A pushed change is not done until the review tool's checks (CI, linters,
+  analyzers) are clean on the latest push and every automated reviewer the
+  repository runs has finished on that push with no unresolved finding.
+  Results read right after a push may belong to the previous one: wait for
+  results newer than the push before replying "Done".
+- Where an automated reviewer runs only on request, request it again after
+  every push, so it reviews what is there now.
+
 ## Small changes
 
 A change is small when it is one commit of at most 20 changed lines that

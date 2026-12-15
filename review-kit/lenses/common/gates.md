@@ -147,3 +147,10 @@ Confirm the message in the review tool matches the local one, and that the
 tool's own analyzers show nothing the local run missed. A finding that shows
 up only after the push means a check was skipped or scoped wrongly: fix it,
 re-run the gate and push again.
+
+A pushed change is not done until both hold for the latest push: the review
+tool's checks (CI, linters, analyzers) are clean, and every automated
+reviewer the repository runs has finished on that push with no unresolved
+finding. Results read right after a push may belong to the previous one, so
+wait for results newer than the push. Where an automated reviewer runs only
+on request, request it again after every push.

@@ -241,6 +241,9 @@ The step order around pushing is in `lenses/common/gates.md`; the gate itself is
 - Static analysis in the review tool is asynchronous: results read right after a
   push may belong to the previous revision. Wait for a result timestamped after
   the push, then check again before replying "Done" or adding reviewers.
+- A change is done only when its latest push has clean checks and every
+  automated reviewer has finished on it with no unresolved finding
+  (`gates.md` §7).
 - Resolve every static-analysis and sync-guard finding before publishing
   replies.
 - Call out unrelated test failures with evidence: show from the dependency
