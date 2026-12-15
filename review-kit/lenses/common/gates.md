@@ -86,7 +86,9 @@ whole. Never pass `--no-verify` to get around a hook.
 
 ## 2. Never hand-write a local review
 
-If `scripts/local_review.py` cannot run, fix the runner or stop and say so.
+If `scripts/local_review.py` cannot run, stop and say so. The runner is part
+of the gate, so a fix to it waits for the user's approval (`AGENTS.md`,
+"Working style").
 Never write, copy or summarize a report into the review directory by hand, and
 a review done in the same session that wrote the code does not stand in for
 one: it reviews its own assumptions. The gate rejects a report without the

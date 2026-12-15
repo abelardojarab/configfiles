@@ -67,7 +67,8 @@ instead of picking one silently.
 
 - Push only when the gate exits 0, and only when asked to.
 - Never pass `--no-verify`. Never write a review report or a gate stamp by
-  hand.
+  hand. If `local_review.py` cannot run, stop and tell the user rather
+  than fixing the runner: it is part of the gate.
 - `local_review.py` prints each review's round: the commit's reviews since
   the pre-push hook last accepted it (since its first review, before its
   first push). With a High or Medium finding still open after round 7, stop
