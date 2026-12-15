@@ -110,6 +110,9 @@ class KitTestCase(unittest.TestCase):
                 del os.environ[key]
         os.environ["GIT_CONFIG_GLOBAL"] = os.devnull
         os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
+        # The default linters depend on what the machine has installed;
+        # GateTest.test_default_linters turns them back on with a fake.
+        os.environ["REVIEWKIT_DEFAULT_LINTERS"] = "false"
         os.environ.pop("PARALLEL", None)
         os.environ.pop("TIMEOUT_S", None)
         self.tmp = tempfile.mkdtemp(prefix="review-kit-test-")
@@ -953,6 +956,38 @@ class GateTest(KitTestCase):
         proc = self.gate()
         self.assertExit(proc, 1)
         self.assertIn("command failed", proc.stdout)
+
+    def test_default_linters(self):
+        self.feature()
+        fake_bin = os.path.join(self.tmp, "bin")
+        os.makedirs(fake_bin)
+        ruff = os.path.join(fake_bin, "ruff")
+        with open(ruff, "w") as handle:
+            handle.write("#!/bin/sh\n"
+                         "for f; do case $f in *.py) "
+                         "echo \"$f:2:1: F401 unused import\"; "
+                         "echo \"$f:9:1: E501 line too long\";; esac; done\n"
+                         "exit 1\n")
+        os.chmod(ruff, 0o755)
+        env = {"REVIEWKIT_DEFAULT_LINTERS": "true",
+               "PATH": fake_bin + os.pathsep + os.environ["PATH"]}
+        self.repo.commit(CLEAN_MESSAGE, {"lib.py": "import os\nimport sys\n"})
+        proc = self.gate(env=env)
+        self.assertExit(proc, 1)
+        self.assertIn("default linter ruff 'ruff check --output-format=concise"
+                      " --no-cache' findings on lines the stack adds: "
+                      "lib.py:2", proc.stdout)
+        self.assertIn("out of scope: lib.py:9", proc.stdout)
+
+        self.repo.git("config", "reviewkit.tidyCmd", "*.py::true")
+        proc = self.gate(env=env)
+        self.assertExit(proc, 0)
+        self.assertIn("a configured lintCmd or tidyCmd covers it", proc.stdout)
+        self.repo.git("config", "--unset-all", "reviewkit.tidyCmd")
+
+        proc = self.gate(env=dict(env, REVIEWKIT_DEFAULT_LINTERS="false"))
+        self.assertExit(proc, 0)
+        self.assertNotIn("default linter", proc.stdout)
 
     def test_gate_runs_in_a_linked_worktree(self):
         self.feature()

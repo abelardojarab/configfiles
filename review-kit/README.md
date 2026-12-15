@@ -108,6 +108,7 @@ environment variable `REVIEWKIT_<KEY>` in upper snake case overrides a key
 | `reviewkit.impactPaths` | config, deploy and monitoring file patterns (`*.yaml`, `*.tf`, `Dockerfile`, `*alert*`, `*dashboard*`, ...) | Comma-separated globs, matched case-sensitively against each file name. When a commit adds, changes or deletes a matching file and its message has no `<summary>Production impact</summary>` block, the gate warns without blocking; empty turns the warning off |
 | `reviewkit.lintCmd` | none | Linter to run on touched files; may be set several times |
 | `reviewkit.tidyCmd` | none | Analyzer whose findings count only on added lines; may be set several times |
+| `reviewkit.defaultLinters` | true | Lint touched Python files with ruff (or pylint, without its convention and refactoring messages) and touched shell files with shellcheck, counting findings only on added lines, when the tool is installed and no `lintCmd` or `tidyCmd` names that file type; false turns this off |
 | `reviewkit.reviewCmd` | none | AI reviewer: a command that reads a prompt on stdin and prints the answer |
 | `reviewkit.verifyCmd` | none | A second, independent reviewer, ideally another model |
 | `reviewkit.agentStop` | true | Whether `hooks/claude-stop.sh` acts in this repository |
@@ -121,6 +122,9 @@ git config --add reviewkit.lintCmd '*.py::ruff check'
 git config --add reviewkit.lintCmd '*.cc,*.h::clang-format --dry-run --Werror'
 git config --add reviewkit.tidyCmd '*.cc,*.h::clang-tidy -p build'
 ```
+
+A `lintCmd` or `tidyCmd` whose globs cover `*.py` or `*.sh` replaces the
+default linter for that file type.
 
 `reviewCmd` is any command line that takes a prompt and prints a reply. Use
 `{prompt_file}` in the command when the tool wants a file instead of stdin:

@@ -13,7 +13,10 @@ may be overridden in <stateDir>/truth_overrides/<fingerprint>.txt with lines
 `<exact flag line> :: <reason of 20+ characters>`), unused
 proto enum values, stack churn (only a warning for a commit a remote has),
 reads through a C++ map's operator[],
-lintCmd and tidyCmd, when reviewCmd is set the saved AI review reports, and
+lintCmd and tidyCmd, default linters for touched Python and shell files
+(ruff or pylint, shellcheck, when installed and no lintCmd or tidyCmd
+covers them; reviewkit.defaultLinters=false turns them off), when
+reviewCmd is set the saved AI review reports, and
 a commit over reviewkit.hardMaxLines changed lines (off when it is 0) whose
 subject does not say pure move or golden and whose message has no `Size:`
 line, or whose test lines exceed reviewkit.maxTestRatio times its other
@@ -51,6 +54,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -64,6 +68,17 @@ import truth_audit  # noqa: E402
 STAMP_MAX_AGE_S = 7 * 24 * 3600
 ZERO_HASH = re.compile(r"^0+$")
 TIDY_FINDING = re.compile(r"^(.+?):(\d+):(\d+):", re.M)
+# Linters for touched Python and shell files: the first one installed runs
+# when no lintCmd or tidyCmd names that file type, and its findings count
+# only on lines the stack adds, as a tidyCmd's do. pylint skips its
+# convention and refactoring messages, which a project without its own
+# configuration has not agreed to. reviewkit.defaultLinters=false turns
+# these off.
+DEFAULT_LINTERS = (
+    (("*.py",), (("ruff", "ruff check --output-format=concise --no-cache"),
+                 ("pylint", "pylint --score=n --disable=C,R"))),
+    (("*.sh", "*.bash"), (("shellcheck", "shellcheck -f gcc"),)),
+)
 QUALIFIED = re.compile(r"\b([A-Z]\w*::[A-Za-z_]\w+)\b")
 SIZE_LINE = re.compile(r"^[ \t]*Size:[ \t]*\S", re.M)
 
@@ -213,8 +228,67 @@ def normalize_finding_path(path, top):
     return path
 
 
+def run_tidy(top, label, command, targets, added, failures):
+    """Runs an analyzer over `targets`; a finding on a line the stack adds
+    fails the gate, one elsewhere is printed as out of scope."""
+    line = command + " " + " ".join(shlex.quote(path) for path in targets)
+    try:
+        code, out, err = kit.run_shell(line, top)
+    except OSError as exc:
+        code, out, err = 127, "", str(exc)
+    section("%s (%s)" % (label, command), out + err)
+    on_change, elsewhere = [], []
+    for path, line_no, _ in TIDY_FINDING.findall(out + "\n" + err):
+        rel = normalize_finding_path(path, top)
+        spot = "%s:%s" % (rel, line_no)
+        bucket = (on_change if int(line_no) in added.get(rel, {})
+                  else elsewhere)
+        if spot not in bucket:
+            bucket.append(spot)
+    if on_change:
+        failures.append("%s '%s' findings on lines the stack adds: %s"
+                        % (label, command, ", ".join(on_change)))
+    if elsewhere:
+        print("(%s findings on lines the stack does not add, out of scope: "
+              "%s)" % (label, ", ".join(elsewhere)))
+    if code != 0 and not on_change and not elsewhere:
+        failures.append("%s '%s' failed: command failed with exit %d and "
+                        "printed no finding" % (label, command, code))
+
+
+def run_default_linters(top, files, added, failures):
+    """DEFAULT_LINTERS over the touched files no configured command covers."""
+    if kit.config("defaultLinters").strip().lower() in ("false", "0", "no",
+                                                         "off"):
+        return
+    configured = [glob_ for key in ("lintCmd", "tidyCmd")
+                  for value in kit.config_all(key)
+                  for glob_ in parse_command_spec(value)[0]]
+    for globs, tools in DEFAULT_LINTERS:
+        name = "default linter (%s)" % ",".join(globs)
+        targets = [path for path in matching(files, list(globs))
+                   if os.path.isfile(os.path.join(top, path))]
+        if not targets:
+            continue
+        samples = ["x" + pattern[1:] for pattern in globs]
+        if any(fnmatch.fnmatch(sample, glob_) for sample in samples
+               for glob_ in configured):
+            section(name, "skipped: a configured lintCmd or tidyCmd covers it")
+            continue
+        tool = next(((exe, command) for exe, command in tools
+                     if shutil.which(exe)), None)
+        if tool is None:
+            section(name, "skipped, not blocking: none of %s is installed; "
+                    "install one or set reviewkit.tidyCmd"
+                    % ", ".join(exe for exe, _ in tools))
+            continue
+        run_tidy(top, "default linter %s" % tool[0], tool[1], targets, added,
+                 failures)
+
+
 def run_commands(top, files, added, failures):
-    """lintCmd and tidyCmd over the files the stack touches."""
+    """lintCmd and tidyCmd over the files the stack touches, then the default
+    linters for the file types neither covers."""
     for key in ("lintCmd", "tidyCmd"):
         for value in kit.config_all(key):
             globs, command = parse_command_spec(value)
@@ -224,34 +298,18 @@ def run_commands(top, files, added, failures):
                 section("%s (%s)" % (key, command or value),
                         "skipped: no touched file matches")
                 continue
+            if key == "tidyCmd":
+                run_tidy(top, key, command, targets, added, failures)
+                continue
             line = command + " " + " ".join(shlex.quote(f) for f in targets)
             try:
                 code, out, err = kit.run_shell(line, top)
             except OSError as exc:
                 code, out, err = 127, "", str(exc)
             section("%s (%s)" % (key, command), out + err)
-            if key == "lintCmd":
-                if code != 0:
-                    failures.append("lintCmd '%s' exited %d" % (command, code))
-                continue
-            on_change, elsewhere = [], []
-            for path, line_no, _ in TIDY_FINDING.findall(out + "\n" + err):
-                rel = normalize_finding_path(path, top)
-                spot = "%s:%s" % (rel, line_no)
-                bucket = (on_change if int(line_no) in added.get(rel, {})
-                          else elsewhere)
-                if spot not in bucket:
-                    bucket.append(spot)
-            if on_change:
-                failures.append("tidyCmd '%s' findings on lines the stack "
-                                "adds: %s" % (command, ", ".join(on_change)))
-            if elsewhere:
-                print("(tidyCmd findings on lines the stack does not add, "
-                      "out of scope: %s)" % ", ".join(elsewhere))
-            if code != 0 and not on_change and not elsewhere:
-                failures.append("tidyCmd '%s' failed: command failed with "
-                                "exit %d and printed no finding"
-                                % (command, code))
+            if code != 0:
+                failures.append("lintCmd '%s' exited %d" % (command, code))
+    run_default_linters(top, files, added, failures)
 
 
 _IMPACT_BLOCK = re.compile(r"<summary>\s*Production impact\s*</summary>",

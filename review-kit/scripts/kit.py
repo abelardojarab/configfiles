@@ -78,6 +78,7 @@ DEFAULTS = {
     "requireTrailers": "",
     "knownNames": "",
     "lenses": "auto",
+    "defaultLinters": "true",
     "impactPaths": ("*.yaml,*.yml,*.toml,*.ini,*.conf,*.cfg,*.tf,*.tfvars,"
                     "Dockerfile,*.service,*alert*,*dashboard*,*monitor*,"
                     "*rollout*,*deploy*,*manifest*"),

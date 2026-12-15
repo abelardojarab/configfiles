@@ -55,6 +55,9 @@ their current form. The gate fails on any of:
 * A finding of a configured linter, and a finding of a configured static
   analyzer on a line the stack adds. Findings on untouched lines are printed
   as out of scope.
+* A finding on a line the stack adds to a Python or shell file, from ruff
+  (or pylint) and shellcheck, when no configured linter covers that file
+  type (`reviewkit.defaultLinters`). A missing tool is reported and skipped.
 * With an AI reviewer configured: a commit without a clean local review. Any
   High or Medium finding that is neither fixed nor moved under `## Declined`
   with a reason blocks. So does a declined reason under 20 characters, or one
