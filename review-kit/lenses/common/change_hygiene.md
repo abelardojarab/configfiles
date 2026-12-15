@@ -111,6 +111,13 @@ The step order around pushing is in `lenses/common/gates.md`; the gate itself is
   description before pushing again; a push replaces the remote description.
 - Reviewer changes go to both places in the same step: the code review tool and
   the local commit trailers, or the next push adds removed reviewers back.
+- Overlapping work: another person's open change (a pull or merge request,
+  or an unmerged branch) that edits the same lines, adjacent lines or the
+  same function as this change gets one line in a collapsed
+  `<summary>Overlapping work</summary>` block: the change, its author, its
+  issue, the overlap and your plan (rebase on it, wait for it, or coordinate).
+  An overlap on the same file only stays out. The gate cannot see other
+  people's open changes, so look in the review tool's list before pushing.
 - The author is always listed as a reviewer of his own change and reviews it
   before anyone else sees it.
 - Trailers go at the bottom. No AI or tool attribution in any form: no
