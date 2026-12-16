@@ -2,16 +2,15 @@
 ## Account gmail ################
 #################################
 
-# To store the password in an encrypted file use PassCmd instead of Pass
-# PassCmd "gpg2 -q --for-your-eyes-only --no-tty -d ~/.gpg_auth/mailpass.gpg"
-
 # Account information
 IMAPAccount gmail
 Host imap.gmail.com
 User abelardotomasjb@gmail.com
 Port 993
+# A Gmail app password (Google Account > Security > App passwords):
+# Gmail refuses the account password over IMAP. Store it with
+# `pass insert -f abelardotomasjb@gmail.com`.
 PassCmd "pass abelardotomasjb@gmail.com"
-# PassCmd "gpg2 --batch --decrypt ~/.gpg_auth/google.gpg"
 AuthMechs LOGIN
 #UseIMAPS yes
 # Use SSL
