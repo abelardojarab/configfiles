@@ -57,9 +57,8 @@ set sendmail_wait = 0 # no please don't silently fail, email is important
 set smtp_url="smtp://abelardotomasjb@gmail.com@smtp.gmail.com:587/"
 set smtp_pass=$my_gmail_pw
 
-# .mutt/muttrc
-account-hook . 'unset imap_user imap_pass mbox_type' # unset first!
-folder-hook 'INBOX' 'source ~/.mutt/.muttrc.gmail'
+# ~/.mutt links to mutt/ in configfiles.
+source ~/.mutt/.muttrc.gmail
 macro index <f2> '<enter-command>source ~/.mutt/.muttrc.gmail<enter><change-folder> =INBOX<enter><sync-mailbox>'
 
 # folder-hook 'Mail'
@@ -137,9 +136,14 @@ folder-hook '+\[Gmail\]/Trash' 'macro index d ";<delete-message>" "Move to never
 
 macro index <home>  "<change-folder> =INBOX"<enter>
 macro index,pager gi "<change-folder>=INBOX<enter>" "Go to inbox"
-macro index,pager ga "<change-folder>=[Gmail]/All Mail<enter>" "Go to all mail"
-macro index,pager gs "<change-folder>=[Gmail]/Sent Mail<enter>" "Go to sent messages"
-macro index,pager gd "<change-folder>=[Gmail]/Drafts<enter>" "Go to drafts"
+# <quote-char> types the space: a bare space in the folder prompt
+# cycles mailboxes instead.
+macro index,pager ga \
+      "<change-folder>=[Gmail].All<quote-char> Mail<enter>" "Go to all mail"
+macro index,pager gs \
+      "<change-folder>=[Gmail].Sent<quote-char> Mail<enter>" \
+      "Go to sent messages"
+macro index,pager gd "<change-folder>=[Gmail].Drafts<enter>" "Go to drafts"
 
 # first macro does the search according to user query, second macro jumps to result list
 macro index ,f "<enter-command>unset wait_key<enter><shell-escape>read -p'mu query: ' x; mu find --clearlinks --linksdir ~/.mu/results --format links \$x<enter><change-folder-readonly>~/.mu/results\n" "mu find"

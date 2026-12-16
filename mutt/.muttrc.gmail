@@ -9,7 +9,7 @@ set envelope_from_address = "abelardojarab@gmail.com"
 set mbox_type=Maildir
 set folder=~/Mail
 set spoolfile = "+INBOX"
-set postponed = "+[Gmail]/Drafts"
+set postponed = "+[Gmail].Drafts"
 
 # Certificates
 set certificate_file=~/.mutt/gmail.com/certificates
@@ -17,9 +17,8 @@ set certificate_file=~/.mutt/gmail.com/certificates
 # Signature file
 set signature  = ~/.mutt/gmail.com/signature
 
-# Caches
-set header_cache     = ~/.mutt/gmail.com/cache/headers
-set message_cachedir = ~/.mutt/gmail.com/cache/bodies
+# Header cache, outside ~/.mutt (which is this repository).
+set header_cache = ~/.cache/mutt
 
 # The following settings are interpreted by EMACS, do not remove them.
 # Local Variables:
