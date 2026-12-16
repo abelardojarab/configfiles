@@ -52,6 +52,11 @@ set abort_noattach_regex = '\<(attach(|ed|ments?)|adjunt[oa]s?)\>'
 set abort_nosubject = ask-yes
 set abort_unmodified = yes
 set delete = yes
+# Deleted mail moves to the local [Gmail].Trash folder when the mailbox
+# is synced ($ or leaving it), so u still undoes d; the next mail sync
+# uploads it to Gmail. Every delete key does this. Inside
+# the Trash folder itself a delete is for good.
+set trash = "=[Gmail].Trash"
 set quit
 unset confirm_append
 unset mark_old
