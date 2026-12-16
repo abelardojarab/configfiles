@@ -308,6 +308,8 @@ services:
       - GITLAB_MCP_TOKEN=${GITLAB_MCP_TOKEN:-}
       # Jenkins token "mcp-clients" (librechat.yaml's jenkins).
       - JENKINS_MCP_TOKEN=${JENKINS_MCP_TOKEN:-}
+      # Bearer token for mail-mcp on the host (librechat.yaml's mail).
+      - MAIL_MCP_TOKEN=${MAIL_MCP_TOKEN:-}
       - AVIATION_STACK_API_KEY=${AVIATION_STACK_API_KEY}
       - BRAVE_API_KEY=${BRAVE_API_KEY}
       - RAG_API_URL=http://rag_api:8000
