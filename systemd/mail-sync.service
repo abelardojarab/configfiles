@@ -8,10 +8,16 @@ Documentation=file:%h/workspace/configfiles/dotfiles/.mbsyncrc
 [Service]
 Type=oneshot
 # Channels and the password command are in ~/.mbsyncrc. PassCmd runs
-# pass, so gpg-agent must be able to decrypt without a prompt; when it
-# cannot, mbsync fails here and notmuch new does not run.
-ExecStart=/usr/bin/mbsync gmail
-ExecStart=/usr/bin/notmuch new --quiet
+# pass, so gpg-agent must be able to decrypt without a prompt.
+# notmuch new runs even when mbsync fails: one channel's error (a
+# missing Gmail folder) used to skip indexing on every run, which left
+# the index months behind the Maildir. The unit exits with mbsync's
+# status when mbsync fails, else with notmuch's. $$ is a literal $ for
+# the shell; systemd expands a single $ itself.
+ExecStart=/bin/sh -c '/usr/bin/mbsync gmail; mbsync_status=$$?; \
+  /usr/bin/notmuch new --quiet; notmuch_status=$$?; \
+  [ "$$mbsync_status" -ne 0 ] && exit "$$mbsync_status"; \
+  exit "$$notmuch_status"'
 # This host keeps no user journal, so keep the output in a file.
 StandardOutput=append:%h/.cache/mail-sync.log
 StandardError=inherit
