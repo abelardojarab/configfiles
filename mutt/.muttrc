@@ -48,14 +48,10 @@ set pgp_auto_decode = yes
 # General IMAP settings
 set imap_keepalive = 900
 
-# Passwords
-set my_gmail_pw=`gpg2 --batch -q --decrypt ~/.gpg_auth/google.gpg`
-
-# Sendmail
+# Sendmail: the host's postfix, which relays through smtp.gmail.com with
+# its own login (/etc/postfix/sasl_passwd), so mutt holds no password.
 set sendmail="/usr/sbin/sendmail -oi -oem"
 set sendmail_wait = 0 # no please don't silently fail, email is important
-set smtp_url="smtp://abelardotomasjb@gmail.com@smtp.gmail.com:587/"
-set smtp_pass=$my_gmail_pw
 
 # ~/.mutt links to mutt/ in configfiles.
 source ~/.mutt/.muttrc.gmail
