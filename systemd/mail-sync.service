@@ -1,0 +1,20 @@
+[Unit]
+Description=Fetch Gmail into ~/Mail with mbsync and index it with notmuch
+Documentation=file:%h/workspace/configfiles/dotfiles/.mbsyncrc
+# No network-online ordering: a user unit cannot wait on the system's
+# target. A run before the network is up fails, and the next one, at
+# most 10 minutes later, catches up.
+
+[Service]
+Type=oneshot
+# Channels and the password command are in ~/.mbsyncrc. PassCmd runs
+# pass, so gpg-agent must be able to decrypt without a prompt; when it
+# cannot, mbsync fails here and notmuch new does not run.
+ExecStart=/usr/bin/mbsync gmail
+ExecStart=/usr/bin/notmuch new --quiet
+# This host keeps no user journal, so keep the output in a file.
+StandardOutput=append:%h/.cache/mail-sync.log
+StandardError=inherit
+# The first run downloads the whole Gmail archive; later runs take
+# seconds. A run still going when the timer fires is not started twice.
+TimeoutStartSec=6h
