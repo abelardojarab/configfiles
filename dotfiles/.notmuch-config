@@ -31,6 +31,7 @@ path=/home/abelardojara/Mail
 [user]
 name=Abelardo Jara-Berrocal
 primary_email=abelardojarab@gmail.com
+other_email=abelardotomasjb@gmail.com
 
 # Configuration for "notmuch new"
 #
@@ -46,9 +47,11 @@ primary_email=abelardojarab@gmail.com
 #       names will be ignored, independent of its depth/location
 #       in the mail store.
 #
+# No inbox tag: every message is also in [Gmail].All Mail, so the tag
+# would mark the whole archive. Search folder:INBOX for the inbox.
 [new]
-tags=unread;inbox;
-ignore=
+tags=
+ignore=/^[.]mbsyncstate/;.uidvalidity;.nnmaildir
 
 # Search configuration
 #
