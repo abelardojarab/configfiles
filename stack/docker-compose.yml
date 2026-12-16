@@ -39,7 +39,15 @@ services:
       # SSH via agent forwarding (not raw key files): the container gets to
       # request signing operations through the host's live gnome-keyring
       # ssh-agent, but never receives the private key bytes themselves.
-      - /run/user/501/keyring/ssh:/ssh-agent.sock
+      # Long form so Docker never creates an empty dir here when the socket
+      # is missing (it did after the 2026-12-15 crash, which then blocked
+      # gnome-keyring). The host user unit gnome-keyring-ssh-boot.service
+      # (not in this repo) starts the agent at boot, then this container.
+      - type: bind
+        source: /run/user/501/keyring/ssh
+        target: /ssh-agent.sock
+        bind:
+          create_host_path: false
       - ~/.ssh/known_hosts:/home/openhands/.ssh/known_hosts:ro
       - ~/.ssh/config:/home/openhands/.ssh/config:ro
 
