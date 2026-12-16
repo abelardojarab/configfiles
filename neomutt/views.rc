@@ -10,3 +10,18 @@ virtual-mailboxes "Attachments" "notmuch://?query=tag:attachment and \
 date:90d.."
 virtual-mailboxes "Mine"        "notmuch://?query=\
 from:abelardojarab@gmail.com or from:abelardotomasjb@gmail.com"
+# Inbox mail from the last 14 days sent to me by a person, not yet replied
+# to. A thread shows while any such message in it is unanswered. Senders
+# are dropped by word (notmuch splits addresses on punctuation): no
+# regexes, as a / would end the URL's authority part.
+virtual-mailboxes "Needs reply" "notmuch://?query=folder:INBOX and \
+date:14d.. and (to:abelardojarab@gmail.com or to:abelardotomasjb@gmail.com) \
+and not tag:replied and not from:abelardojarab@gmail.com \
+and not from:abelardotomasjb@gmail.com and not (from:noreply \
+or from:no-reply or from:donotreply or from:notification \
+or from:notifications or from:notify or from:alert or from:alerts \
+or from:mailer or from:newsletter or from:info or from:update \
+or from:updates or from:receipt or from:receipts or from:bounce \
+or from:facebook or from:facebookmail or from:linkedin or from:github \
+or from:parentsquare or from:amazon or from:google or from:youtube \
+or from:mailsuite or from:calendly)"

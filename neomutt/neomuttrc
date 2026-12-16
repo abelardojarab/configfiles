@@ -177,6 +177,8 @@ macro index,pager gd "<change-folder>=[Gmail].Drafts<enter>" "Go to drafts"
 macro index,pager gu "<change-vfolder>Unread<enter>" "Go to unread (notmuch)"
 macro index,pager gf "<change-vfolder>Flagged<enter>" "Go to flagged (notmuch)"
 macro index,pager gt "<change-vfolder>Today<enter>" "Go to today (notmuch)"
+macro index,pager gr "<change-vfolder>Needs<quote-char> reply<enter>" \
+  "Go to mail that needs a reply (notmuch)"
 
 # Fetch now: the unit mail-sync.timer runs every 10 minutes, started
 # without waiting, as a sync can take minutes; $ rereads the mailbox.
