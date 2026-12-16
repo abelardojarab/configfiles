@@ -51,7 +51,8 @@ class MailTest(unittest.TestCase):
                   "database.path": str(self.maildir)}
         if argv[:3] == ["notmuch", "config", "get"]:
             return subprocess.CompletedProcess(argv, 0, config[argv[3]], "")
-        result = self.outputs.get(argv[0], (0, ""))
+        result = self.outputs.get(tuple(argv[:3]),
+                                  self.outputs.get(argv[0], (0, "")))
         if isinstance(result, Exception):
             raise result
         code, stdout, stderr = (*result, "boom")[:3]
@@ -220,10 +221,12 @@ class MailTest(unittest.TestCase):
             server.read_thread("thread:00ab or tag:x")
 
     def test_fetch_reports_unread_count_timeout_and_failure(self):
+        self.outputs[("systemctl", "--user", "show")] = (0, "inactive\n")
         self.outputs["notmuch"] = (0, "4\n")
         self.assertEqual(server.fetch_mail(),
                          "Synced. Unread in the inbox: 4.")
-        self.assertEqual(self.calls[0][0],
+        self.assertGreaterEqual(len(self.calls), 2)
+        self.assertEqual(self.calls[1][0],
                          ["systemctl", "--user", "start", server._SYNC_UNIT])
         self.outputs["systemctl"] = subprocess.TimeoutExpired("systemctl", 1)
         self.assertIn("Still syncing", server.fetch_mail())
@@ -239,6 +242,14 @@ class MailTest(unittest.TestCase):
             (self.maildir / ".cache" / "mail-sync.log").unlink()
             with self.assertRaisesRegex(ValueError, "boom$"):
                 server.fetch_mail()
+
+    def test_fetch_does_not_wait_for_a_sync_already_running(self):
+        self.outputs[("systemctl", "--user", "show")] = (0, "activating\n")
+        self.assertIn("already running", server.fetch_mail())
+        self.assertEqual([argv for argv, _ in self.calls],
+                         [["systemctl", "--user", "show",
+                           "--property=ActiveState", "--value",
+                           server._SYNC_UNIT]])
 
 
 class TokenTest(unittest.TestCase):

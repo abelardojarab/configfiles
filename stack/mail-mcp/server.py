@@ -238,9 +238,17 @@ def fetch_mail() -> str:
     """Sync Gmail into the Maildir and index it; return the unread count.
 
     Waits up to _SYNC_WAIT seconds; past that the sync keeps running
-    in the background and this says so. Raises ValueError when the
-    sync fails, with the end of its log.
+    in the background and this says so. A sync already running (the
+    timer's, or an earlier call's) is not waited for. Raises ValueError
+    when the sync fails, with the end of its log.
     """
+    # systemctl start would block until that sync ends, which after a
+    # gap or an interrupted sync can take far longer than _SYNC_WAIT.
+    state = _run(["systemctl", "--user", "show", "--property=ActiveState",
+                  "--value", _SYNC_UNIT]).strip()
+    if state == "activating":
+        return ("A sync is already running; it goes on in the "
+                "background. Search sees what is indexed so far.")
     try:
         _run(["systemctl", "--user", "start", _SYNC_UNIT],
              timeout=_SYNC_WAIT)
