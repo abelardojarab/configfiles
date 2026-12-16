@@ -41,9 +41,10 @@ Create Both
 Expunge Both
 SyncState *
 
+# This account's Gmail names Trash "[Gmail]/Trash", not "[Gmail]/Bin".
 Channel gmail-trash
-Far :gmail-remote:"[Gmail]/Bin"
-Near :gmail-local:"[Gmail].Bin"
+Far :gmail-remote:"[Gmail]/Trash"
+Near :gmail-local:"[Gmail].Trash"
 Create Both
 Expunge Both
 SyncState *
