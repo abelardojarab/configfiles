@@ -55,11 +55,17 @@ Create Both
 Expunge Both
 SyncState *
 
+# Download only: All Mail holds every message outside Bin and Spam, and
+# Gmail's default IMAP Auto-Expunge purges a message the moment it gets
+# \Deleted, so nothing done to this local copy goes up. Flags changed in
+# INBOX or Sent reach Gmail through those channels and come back down
+# here.
 Channel gmail-all
 Far :gmail-remote:"[Gmail]/All Mail"
 Near :gmail-local:"[Gmail].All Mail"
-Create Both
-Expunge Both
+Create Near
+Sync Pull
+Expunge None
 SyncState *
 
 # Drafts saved in ~/Mail/[Gmail].Drafts go up to Gmail, so they show
