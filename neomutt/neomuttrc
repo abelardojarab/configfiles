@@ -82,6 +82,8 @@ set use_threads = threads
 set sort = reverse-last-date-received   # newest thread on top
 set sort_aux = date
 set uncollapse_jump
+# Open each folder with its threads folded; <space> unfolds one.
+set collapse_all
 set sort_re
 set reply_regex = '^(([Rr][Ee]?(\[[0-9]+\])?|[Ff][Ww][Dd]?|AW|RV): *)+'
 set strict_threads = no
