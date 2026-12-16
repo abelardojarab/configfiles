@@ -70,6 +70,15 @@ Create Both
 Expunge Both
 SyncState *
 
+# Drafts saved in ~/Mail/[Gmail].Drafts go up to Gmail, so they show
+# in its web and phone apps too.
+Channel gmail-drafts
+Far :gmail-remote:"[Gmail]/Drafts"
+Near :gmail-local:"[Gmail].Drafts"
+Create Both
+Expunge Both
+SyncState *
+
 # Group channels together, so we can sync them
 # Use: "mbsync gmail"
 Group gmail
@@ -77,6 +86,7 @@ Channel gmail-inbox
 Channel gmail-sent
 Channel gmail-trash
 Channel gmail-starred
+Channel gmail-drafts
 # The whole archive, so a local search finds archived mail too.
 Channel gmail-all
 
