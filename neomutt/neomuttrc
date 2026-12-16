@@ -171,6 +171,15 @@ macro index,pager gt "<change-vfolder>Today<enter>" "Go to today (notmuch)"
 macro index,pager O "<shell-escape>systemctl --user start --no-block \
 mail-sync.service<enter>" "Fetch mail in the background (mbsync + notmuch)"
 
+# fzf pickers. mailpick writes NeoMutt commands to a file that the
+# macro then sources: ,m any mailbox or notmuch view, ,f any thread.
+set my_pick = ~/.config/neomutt/mailpick
+set my_picked = ~/.cache/neomutt/pick.rc
+macro index,pager ,m "<shell-escape>$my_pick mailbox $my_picked<enter>\
+<enter-command>source $my_picked<enter>" "fzf: open a mailbox or view"
+macro index,pager ,f "<shell-escape>$my_pick thread $my_picked<enter>\
+<enter-command>source $my_picked<enter>" "fzf: find one of 5000 threads"
+
 # --- Colors (xterm 256) ------------------------------------------------------
 # Palette numbers, not #rrggbb: hex needs a terminfo with 24-bit colour
 # (xterm-direct), and this host's xterm-256color has none.

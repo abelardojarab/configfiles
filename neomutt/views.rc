@@ -1,5 +1,6 @@
 # notmuch views, sourced by neomuttrc.
 # One view per entry: virtual-mailboxes "Name" "notmuch://?query=...".
+# mailpick reads each Name, so keep it on the entry's first line.
 virtual-mailboxes "Unread"      "notmuch://?query=folder:INBOX and tag:unread"
 virtual-mailboxes "Flagged"     "notmuch://?query=tag:flagged"
 virtual-mailboxes "Today"       "notmuch://?query=date:today.."

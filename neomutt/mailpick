@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Helpers for neomuttrc's fzf macros:
+#   mailpick mailbox OUT   fzf over the Maildir folders and notmuch views
+#   mailpick thread OUT    fzf over the newest 5000 threads, with preview
+#                          (newest first until a query ranks them)
+#   mailpick preview ID    the thread picker's preview of one thread
+# The pickers write NeoMutt commands to OUT, which the macro sources;
+# OUT is left empty when fzf is cancelled or matches nothing.
+# No pipefail: fzf and head exit early, and the command feeding them may
+# then die of SIGPIPE. picked() reads each stage's status instead.
+set -eu
+
+self=$(readlink -f "$0")
+printf -v self_q '%q' "$self"
+# The views neomuttrc sources, one per line (see that file's header).
+views=${self%/*}/views.rc
+
+usage() {
+  echo "usage: mailpick mailbox|thread OUT, or mailpick preview ID" >&2
+  exit 2
+}
+
+# Escapes stdin into text typed at a NeoMutt prompt inside push '...':
+# single quotes stop NeoMutt expanding $, ` and \, a ' is closed,
+# escaped and reopened, and a space is typed as <quote-char> + space.
+prompt_text() {
+  sed -e "s/'/'\\\\''/g" -e 's/ /<quote-char> /g'
+}
+
+# Checks the statuses of the command feeding fzf and of fzf: returns
+# when fzf picked a line, exits 0 printing nothing when it was cancelled
+# (130) or matched nothing (1), and exits 1 when either stage failed.
+picked() {
+  case $1 in
+  0 | 141) ;;
+  *) echo "mailpick: the list for fzf failed (exit $1)" >&2; exit 1 ;;
+  esac
+  case $2 in
+  0) ;;
+  1 | 130) exit 0 ;;
+  *) echo "mailpick: fzf failed (exit $2)" >&2; exit 1 ;;
+  esac
+}
+
+[ $# -eq 2 ] || usage
+case $1 in
+mailbox)
+  : >"$2"
+  [ -r "$views" ] || { echo "mailpick: cannot read $views" >&2; exit 1; }
+  root=$(notmuch config get database.path)
+  # push reads <name> as a key or function, so a folder or view with <
+  # in its name is left out, not escaped.
+  pick=$(
+    set +e
+    {
+      # Any failure here, not only the last command's, fails the list.
+      set -e -o pipefail
+      sed -n 's/^virtual-mailboxes "\([^"<]*\)" .*/notmuch \1/p' "$views"
+      find "$root" -mindepth 1 -maxdepth 1 -type d ! -name '.*' \
+        ! -name '*<*' -printf 'maildir %f\n' | sort
+    } | fzf --prompt='mailbox> ' --height=40% --reverse
+    picked "${PIPESTATUS[@]}"
+  )
+  [ -n "$pick" ] || exit 0
+  kind=${pick%% *}
+  name=$(printf '%s\n' "${pick#* }" | prompt_text)
+  if [ "$kind" = notmuch ]; then
+    printf "push '<change-vfolder>%s<enter>'\n" "$name" >"$2"
+  else
+    printf "push '<change-folder>=%s<enter>'\n" "$name" >"$2"
+  fi
+  ;;
+thread)
+  : >"$2"
+  pick=$(
+    set +e
+    notmuch search --format=text --output=summary --limit=5000 \
+        --sort=newest-first -- '*' |
+      fzf --prompt='thread> ' --with-nth=2.. --tiebreak=index --reverse \
+        --preview="$self_q preview {1}" \
+        --preview-window=right:55%:wrap
+    picked "${PIPESTATUS[@]}"
+  )
+  [ -n "$pick" ] || exit 0
+  # A thread id is thread: and hex digits, nothing to escape.
+  printf "push '<vfolder-from-query>%s<enter>'\n" "${pick%% *}" >"$2"
+  ;;
+preview)
+  # Drop the form feed lines that mark notmuch's text format parts.
+  notmuch show --format=text --include-html=false -- "$2" |
+    grep -av "$(printf '^\f')" | head -300
+  ;;
+*)
+  usage
+  ;;
+esac
