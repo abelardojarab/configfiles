@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# neomuttrc's query_command: mailaddr TERM prints NeoMutt's status line,
+# then up to 50 "address<TAB>name" lines from notmuch that contain TERM.
+set -eu
+
+[ $# -eq 1 ] || { echo "usage: mailaddr TERM" >&2; exit 2; }
+echo
+
+# TERM goes into a Xapian query, so only its letters, digits and _ are
+# used (sed, as tr would split multibyte UTF-8 letters), and words
+# notmuch reads as operators in any case (and, or, not, xor, near, adj)
+# are dropped. Each word left must prefix the sender or a recipient;
+# grep then wants TERM itself. A TERM with no word left would list the
+# whole archive, so it gets no answer.
+from='' to=''
+for word in $(printf '%s\n' "$1" | sed 's/[^[:alnum:]_]/ /g'); do
+  word=${word,,}
+  case $word in and | or | not | xor | near | adj) continue ;; esac
+  from+="${from:+ and }from:$word*"
+  to+="${to:+ and }to:$word*"
+done
+[ -n "$from" ] || exit 0
+
+# No pipefail: grep -m stops early and the stages before it may die of
+# SIGPIPE (141). grep's 1 (no match) is an empty answer, not an error.
+set +e
+notmuch address --format=json --output=sender --output=recipients \
+    --deduplicate=address -- "($from) or ($to)" |
+  jq -r '.[] | "\(.address)\t\(.name)"' |
+  grep -iF -m 50 -- "$1"
+status=("${PIPESTATUS[@]}")
+set -e
+for i in 0 1; do
+  case ${status[i]} in
+  0 | 141) ;;
+  *) echo "mailaddr: lookup failed (exit ${status[*]})" >&2; exit 1 ;;
+  esac
+done
+[ "${status[2]}" -le 1 ] || exit "${status[2]}"

@@ -130,6 +130,9 @@ set reverse_name                   # reply from the address mail came to
 set sig_dashes
 set attribution_intro = "On %d, %n wrote:"
 set pgp_auto_decode
+# Address completion (<Tab> in the To/Cc prompts) from notmuch.
+set query_command = "~/.config/neomutt/mailaddr '%s'"
+set query_format = "%4c %t %-40.40a %-25.25n %?e?(%e)?"
 
 # --- Keys --------------------------------------------------------------------
 # vim-style movement; g starts the go-to macros below.
@@ -150,6 +153,9 @@ bind index,pager \Co sidebar-open
 bind index,pager B sidebar-toggle-visible
 bind compose p postpone-message
 bind index p recall-message
+# Swap NeoMutt's default keys: <Tab> asks query_command, ^T completes.
+bind editor <tab> complete-query
+bind editor \Ct complete
 # notmuch: \ asks for a query, + widens a match to its whole thread,
 # Y edits the message's tags.
 bind index,pager \\ vfolder-from-query
