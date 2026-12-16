@@ -1,0 +1,23 @@
+[Unit]
+Description=mail-mcp: the user's Gmail as MCP tools over HTTP
+Documentation=file:%h/workspace/configfiles/stack/mail-mcp/server.py
+# Started from the user manager, so fetch_mail can start
+# mail-sync.service with systemctl --user.
+
+[Service]
+# The Docker bridge address, where the host and the stack's containers
+# (as host.docker.internal) reach it; not a LAN address.
+Environment=BIND=172.17.0.1
+Environment=PORT=18109
+# The bearer token comes from stack/.env, read here so the rest of that
+# file stays out of this process's environment.
+ExecStart=/bin/sh -c 'MAIL_MCP_TOKEN="$(grep -m1 "^MAIL_MCP_TOKEN=" %h/workspace/configfiles/stack/.env | cut -d= -f2-)" exec %h/.local/bin/uv run --quiet --python 3.12 --script %h/workspace/configfiles/stack/mail-mcp/server.py'
+# Before Docker has made 172.17.0.1 the bind fails; try again.
+Restart=on-failure
+RestartSec=15
+# This host keeps no user journal, so keep the output in a file.
+StandardOutput=append:%h/.cache/mail-mcp.log
+StandardError=inherit
+
+[Install]
+WantedBy=default.target
