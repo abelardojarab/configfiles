@@ -20,7 +20,9 @@ agent this script:
 2. gives the implementers read-write filesystem access, so they can
    write files and return paths to the orchestrator that delegated to
    them (orchestrators keep their read-only filesystem tools);
-3. adds the servers in OPS and DEV to orchestrators and implementers;
+3. removes the servers in DELEGATED from orchestrators and
+   implementers, which hand that work to the Ops Assistant and
+   Repos & CI agents they list as subagents;
 4. marks every tool of the servers in DEFER as deferred: the agent
    gets one tool-search tool and loads them on demand. Home Assistant
    (67 tools), the ops servers (over 140) and those in DEV (gitlab
@@ -52,6 +54,7 @@ DEV = (
 EXPAND = ("drawio", "jupyter", "homeassistant", "brave-search",
           "firecrawl", "flights", "office", "stocks", "weather") + OPS + DEV
 DEFER = ("homeassistant", "jupyter") + OPS + DEV
+DELEGATED = ("homeassistant", "github") + OPS + DEV
 ORCHESTRATORS = {
     "agent_ew_9LtgbQcQj8DdmrgPdP": "Laguna Orchestrator",
     "agent_dHBQk5IXAyMXvWUj3rtqz": "Gemini Orchestrator",
@@ -115,8 +118,10 @@ def plan(agent, deferred):
     if agent_id in IMPLEMENTERS:
         add("filesystem")
     if agent_id in ORCHESTRATORS or agent_id in IMPLEMENTERS:
-        for server in OPS + DEV:
-            add(server)
+        tools = [tool for tool in tools
+                 if tool.rsplit("_mcp_", 1)[-1] not in DELEGATED]
+        options = {key: value for key, value in options.items()
+                   if key.rsplit("_mcp_", 1)[-1] not in DELEGATED}
     attached = servers_of(tools)
     for server, names in deferred.items():
         if server not in attached:

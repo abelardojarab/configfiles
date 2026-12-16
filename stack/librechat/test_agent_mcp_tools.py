@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 import agent_mcp_tools
-from agent_mcp_tools import ALL, DEV, OPS, PIN, list_tools, plan, post
+from agent_mcp_tools import ALL, DEV, PIN, list_tools, plan, post
 
 URL = "http://mcp.test/mcp"
 ORCHESTRATOR = "agent_dHBQk5IXAyMXvWUj3rtqz"
@@ -38,11 +38,20 @@ class PlanTest(unittest.TestCase):
         for server in ("filesystem", "shell", "github"):
             self.assertNotIn(ALL + server, tools)
 
-    def test_orchestrator_keeps_read_only_filesystem_and_gets_servers(self):
-        tools, _ = plan({"id": ORCHESTRATOR, "tools": READ_ONLY_FS}, {})
-        self.assertNotIn(ALL + "filesystem", tools)
-        for server in OPS + DEV:
-            self.assertIn(ALL + server, tools)
+    def test_orchestrators_and_implementers_drop_delegated_servers(self):
+        # Ops (with Home Assistant), GitHub, GitLab and Jenkins go through
+        # subagents; the filesystem tools and other options stay.
+        delegated = [ALL + server for server in (
+            "homeassistant", "github", "grafana", "gitlab", "jenkins")]
+        for agent_id, extra in ((ORCHESTRATOR, []),
+                                (IMPLEMENTER, [ALL + "filesystem"])):
+            tools, options = plan({"id": agent_id,
+                                   "tools": READ_ONLY_FS + delegated,
+                                   "tool_options": {"q_mcp_grafana": {},
+                                                    "r_mcp_jupyter": {}}}, {})
+            with self.subTest(agent_id=agent_id):
+                self.assertEqual(tools, READ_ONLY_FS + extra)
+                self.assertEqual(options, {"r_mcp_jupyter": {}})
 
     def test_implementer_gets_full_filesystem(self):
         tools, _ = plan({"id": IMPLEMENTER, "tools": READ_ONLY_FS}, {})
