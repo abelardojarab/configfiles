@@ -19,36 +19,15 @@ SSLType IMAPS
 CertificateFile /etc/ssl/certs/ca-certificates.crt
 PipelineDepth 50
 
-IMAPAccount work
-Host outlook.office365.com
-User abelardoj@nvidia.com
-Port 993
-PassCmd "gpg2 -q --for-your-eyes-only --no-tty -d ~/.gpg_auth/nvidia.gpg"
-AuthMechs PLAIN
-#UseIMAPS yes
-# Use SSL
-SSLType IMAPS
-SSLVersions TLSv1.2
-CertificateFile /etc/ssl/certs/ca-certificates.crt
-PipelineDepth 1
-
 # Define the remote storage (use the IMAP account specified above)
 IMAPStore gmail-remote
 Account gmail
-
-IMAPStore work-remote
-Account work
 
 # Local storage
 MaildirStore gmail-local
 Subfolders Verbatim
 Path ~/Mail/
 Inbox ~/Mail/INBOX
-
-MaildirStore work-local
-Subfolders Verbatim
-Path ~/Mail/Work/
-Inbox ~/Mail/Work/INBOX
 
 # The SubFolders option allows to represent all
 # IMAP subfolders as local subfolders
@@ -99,17 +78,6 @@ Channel gmail-sent
 Channel gmail-trash
 Channel gmail-starred
 # Channel gmail-all
-
-Channel work
-Master :work-remote:
-Slave :work-local:
-# Include everything
-Patterns "INBOX" "*"
-# Automatically create missing mailboxes, both locally and on the server
-Create Both
-Sync All
-# Save the synchronization state files in the relevant directory
-SyncState *
 
 # The following settings are interpreted by EMACS, do not remove them.
 # Local Variables:
