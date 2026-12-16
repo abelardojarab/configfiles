@@ -156,9 +156,13 @@ bind index p recall-message
 # Swap NeoMutt's default keys: <Tab> asks query_command, ^T completes.
 bind editor <tab> complete-query
 bind editor \Ct complete
-# notmuch: \ asks for a query, + widens a match to its whole thread,
-# Y edits the message's tags.
-bind index,pager \\ vfolder-from-query
+# notmuch: / in the index asks for a query over all mail (opens the
+# matches as a view); \ is NeoMutt's own / (jump within this mailbox);
+# / in the pager still searches the message. + widens a match to its
+# whole thread, Y edits the message's tags.
+bind index / vfolder-from-query
+bind index \\ search
+bind pager \\ vfolder-from-query
 bind index,pager + entire-thread
 bind index,pager Y modify-labels
 
