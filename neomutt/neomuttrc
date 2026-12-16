@@ -33,7 +33,7 @@ named-mailboxes "Inbox"     "=INBOX"
 named-mailboxes "Sent"      "=[Gmail].Sent Mail"
 named-mailboxes "Drafts"    "=[Gmail].Drafts"
 named-mailboxes "All Mail"  "=[Gmail].All Mail"
-named-mailboxes "Bin"       "=[Gmail].Bin"
+named-mailboxes "Trash"     "=[Gmail].Trash"
 
 # --- notmuch views -----------------------------------------------------------
 # The index notmuch-config describes, refreshed by mail-sync.timer.
