@@ -1,0 +1,5 @@
+# NeoMutt's mailcap: HTML is opened in w3m with <view-attachment> and
+# rendered as text inline (copiousoutput) for auto_view.
+text/html; w3m -I %{charset} -T text/html; nametemplate=%s.html; needsterminal
+text/html; w3m -I %{charset} -T text/html -cols 100 \
+  -o display_link_number=1 -dump; copiousoutput

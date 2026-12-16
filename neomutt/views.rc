@@ -1,0 +1,11 @@
+# notmuch views, sourced by neomuttrc.
+# One view per entry: virtual-mailboxes "Name" "notmuch://?query=...".
+virtual-mailboxes "Unread"      "notmuch://?query=folder:INBOX and tag:unread"
+virtual-mailboxes "Flagged"     "notmuch://?query=tag:flagged"
+virtual-mailboxes "Today"       "notmuch://?query=date:today.."
+virtual-mailboxes "Week"        "notmuch://?query=date:7d.. and \
+not folder:[Gmail].Bin"
+virtual-mailboxes "Attachments" "notmuch://?query=tag:attachment and \
+date:90d.."
+virtual-mailboxes "Mine"        "notmuch://?query=\
+from:abelardojarab@gmail.com or from:abelardotomasjb@gmail.com"

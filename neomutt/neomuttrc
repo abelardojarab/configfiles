@@ -1,0 +1,216 @@
+# -*- Mode: muttrc -*-
+# NeoMutt (20260616, built with lmdb, notmuch and truecolor) on the
+# Gmail Maildir that mbsync keeps in ~/Mail. Settings started from
+# mutt/.muttrc; the account lives in mutt/.muttrc.gmail, shared by both.
+# ~/.config/neomutt links to this directory, ~/.neomuttrc to this file.
+
+source ~/.mutt/.muttrc.gmail
+
+# --- Identity and sending ----------------------------------------------------
+set real_name = "Abelardo Jara-Berrocal"
+set use_from                       # write a From: header
+set use_envelope_from
+alternates 'abelardojarab@gmail\.com'
+# The host's postfix relays through smtp.gmail.com with its own login,
+# and Gmail files a copy in Sent, so NeoMutt keeps no copy of its own.
+set sendmail = "/usr/sbin/sendmail -oi -oem"
+set sendmail_wait = 0
+unset record
+
+# --- Header cache ------------------------------------------------------------
+# lmdb, one file per mailbox under this directory: reopening a folder
+# reads its headers from here instead of parsing every message file.
+set header_cache = ~/.cache/neomutt/
+set header_cache_backend = lmdb
+set header_cache_compress_method = zstd
+set header_cache_compress_level = 3
+
+# --- Mailboxes ---------------------------------------------------------------
+set mail_check = 60
+set mail_check_stats
+set timeout = 15
+named-mailboxes "Inbox"     "=INBOX"
+named-mailboxes "Sent"      "=[Gmail].Sent Mail"
+named-mailboxes "Drafts"    "=[Gmail].Drafts"
+named-mailboxes "All Mail"  "=[Gmail].All Mail"
+named-mailboxes "Bin"       "=[Gmail].Bin"
+
+# --- notmuch views -----------------------------------------------------------
+# The index notmuch-config describes, refreshed by mail-sync.timer.
+set nm_default_url = "notmuch://$HOME/Mail"
+set nm_query_type = threads        # a match opens its whole thread
+set nm_unread_tag = unread
+set nm_flagged_tag = flagged
+set nm_replied_tag = replied
+set virtual_spool_file = no
+source ~/.config/neomutt/views.rc
+
+# --- General -----------------------------------------------------------------
+set charset = "utf-8"
+set abort_noattach = ask-yes
+set abort_noattach_regex = '\<(attach(|ed|ments?)|adjunt[oa]s?)\>'
+set abort_nosubject = ask-yes
+set abort_unmodified = yes
+set delete = yes
+set quit
+unset confirm_append
+unset mark_old
+unset move                         # Gmail's labels are the archive
+unset wait_key
+set beep_new
+set pipe_decode
+set thorough_search
+set mime_forward = ask-no
+set mime_forward_rest = yes
+set forward_decode
+set forward_quote
+set forward_format = "Fwd: %s"
+set rfc2047_parameters
+set send_charset = "us-ascii:utf-8"
+
+# --- Sidebar -----------------------------------------------------------------
+set sidebar_visible
+set sidebar_width = 26
+set sidebar_short_path
+set sidebar_folder_indent = no
+set sidebar_divider_char = "│"
+set sidebar_format = "%D%* %?N?%N/?%?S?%S?"
+set sidebar_next_new_wrap
+
+# --- Index -------------------------------------------------------------------
+set use_threads = threads
+set sort = reverse-last-date-received   # newest thread on top
+set sort_aux = date
+set uncollapse_jump
+set sort_re
+set reply_regex = '^(([Rr][Ee]?(\[[0-9]+\])?|[Ff][Ww][Dd]?|AW|RV): *)+'
+set strict_threads = no
+set narrow_tree
+# The time within a day, month and day within a year, else the date.
+index-format-hook date "~d<1d" "%[%H:%M]"
+index-format-hook date "~d<1y" "%[%b %d]"
+index-format-hook date "~A"    "%[%Y-%m-%d]"
+set index_format = \
+  "%4C %Z %-6@date@ %-22.22F %?X?@ & ?%s%?g?  [%g]?"
+set status_format = " %D  %?n?%n new, ?%?u?%u unread, ?%m msgs\
+%?F?, %F flagged?%?t?, %t tagged?%?p?, %p drafts?%>  %?l?%l ?"
+set status_on_top = no
+
+# --- Pager -------------------------------------------------------------------
+set pager_index_lines = 10
+set pager_context = 3
+set pager_stop
+set menu_scroll
+set tilde
+unset markers
+set smart_wrap
+set text_flowed
+set reflow_text
+set reflow_wrap = 80
+set quote_regex = '^( {0,4}[>|:#%]| {0,4}[a-z0-9]+[>|]+)+'
+ignore *
+unignore from: to: cc: date: subject: list-id:
+unhdr_order *
+hdr_order from: to: cc: date: subject: list-id:
+# HTML through w3m when a message has no plain text part.
+set mailcap_path = ~/.config/neomutt/mailcap
+alternative_order text/plain text/enriched text/html
+auto_view text/html
+set implicit_auto_view
+
+# --- Compose -----------------------------------------------------------------
+set editor = "vim +/^$ ++1"
+set edit_headers
+set fast_reply
+set askcc
+set fcc_attach
+set include
+set reply_to
+set reverse_name                   # reply from the address mail came to
+set sig_dashes
+set attribution_intro = "On %d, %n wrote:"
+set pgp_auto_decode
+
+# --- Keys --------------------------------------------------------------------
+# vim-style movement; g starts the go-to macros below.
+bind index,pager g noop
+bind index gg first-entry
+bind index G last-entry
+bind pager gg top
+bind pager G bottom
+bind pager j next-line
+bind pager k previous-line
+bind index,pager \Cd half-down
+bind index,pager \Cu half-up
+bind index <space> collapse-thread
+bind index,pager R group-reply
+bind index,pager \Cj sidebar-next
+bind index,pager \Ck sidebar-prev
+bind index,pager \Co sidebar-open
+bind index,pager B sidebar-toggle-visible
+bind compose p postpone-message
+bind index p recall-message
+# notmuch: \ asks for a query, + widens a match to its whole thread,
+# Y edits the message's tags.
+bind index,pager \\ vfolder-from-query
+bind index,pager + entire-thread
+bind index,pager Y modify-labels
+
+macro index,pager gi "<change-folder>=INBOX<enter>" "Go to inbox"
+macro index,pager ga "<change-folder>=[Gmail].All<quote-char> Mail<enter>" \
+  "Go to all mail"
+macro index,pager gs "<change-folder>=[Gmail].Sent<quote-char> Mail<enter>" \
+  "Go to sent"
+macro index,pager gd "<change-folder>=[Gmail].Drafts<enter>" "Go to drafts"
+macro index,pager gu "<change-vfolder>Unread<enter>" "Go to unread (notmuch)"
+macro index,pager gf "<change-vfolder>Flagged<enter>" "Go to flagged (notmuch)"
+macro index,pager gt "<change-vfolder>Today<enter>" "Go to today (notmuch)"
+
+# Fetch now: the unit mail-sync.timer runs every 10 minutes, started
+# without waiting, as a sync can take minutes; $ rereads the mailbox.
+macro index,pager O "<shell-escape>systemctl --user start --no-block \
+mail-sync.service<enter>" "Fetch mail in the background (mbsync + notmuch)"
+
+# --- Colors (xterm 256) ------------------------------------------------------
+# Palette numbers, not #rrggbb: hex needs a terminfo with 24-bit colour
+# (xterm-direct), and this host's xterm-256color has none.
+color normal          color252 default
+color error           color203 default
+color tilde           color238 default
+color message         color109 default
+color markers         color179 default
+color attachment      color177 default
+color search          color234 color180
+color status          color252 color236
+color indicator       color255 color60
+color tree            color242 default
+color hdrdefault      color245 default
+color header          color111 default "^From:"
+color header          color180 default "^Subject:"
+color header          color245 default "^(To|Cc|Date):"
+color quoted          color245 default
+color quoted1         color243 default
+color quoted2         color241 default
+color signature       color242 default
+color body            color111 default '(https?|ftp)://[^[:space:]>]+'
+color body            color111 default "[-a-z_0-9.+]+@[-a-z_0-9.]+"
+color index           color255 default "~N"
+color index           color180 default "~F"
+color index           color203 default "~D"
+color index           color114 default "~T"
+color index           color242 default "~Q"
+color index_date      color245 default
+color index_tags      color177 default
+color sidebar_divider color238 default
+color sidebar_new     color180 default
+color sidebar_flagged color203 default
+color sidebar_highlight color255 color60
+color sidebar_indicator color234 color111
+color progress        default color60
+
+# The following settings are interpreted by EMACS, do not remove them.
+# Local Variables:
+# mode: muttrc
+# fill-column: 80
+# coding: utf-8
+# End:
