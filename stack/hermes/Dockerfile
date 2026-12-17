@@ -100,11 +100,12 @@ RUN echo 'PATH="$PATH:/usr/local/cuda/bin"' > /etc/profile.d/cuda.sh
 # its dependencies, which would clash with Hermes' own. It needs Python
 # below 3.13, older than the image's, so uv installs a 3.12 under /opt.
 # Only aider itself is linked onto PATH. aider-gemini, which points it
-# at cli-proxy-api's Gemini, and aider-opus, at litellm's Opus 5.5
-# route, are what the aider-gemini and aider-opus MCP servers
-# (stack/aider-mcp/server.py) run.
+# at cli-proxy-api's Gemini, aider-opus, at litellm's Opus 5.5 route,
+# and aider-copilot, at GitHub Copilot's API, are what the aider-gemini,
+# aider-opus and aider-copilot MCP servers (stack/aider-mcp/server.py)
+# run.
 RUN UV_PYTHON_INSTALL_DIR=/opt/python uv venv --python 3.12 /opt/aider \
  && uv pip install --no-cache --python /opt/aider/bin/python \
       aider-chat==0.86.2 \
  && ln -s /opt/aider/bin/aider /usr/local/bin/aider
-COPY --chmod=0755 aider-gemini aider-opus /usr/local/bin/
+COPY --chmod=0755 aider-gemini aider-opus aider-copilot /usr/local/bin/

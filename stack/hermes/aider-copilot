@@ -1,0 +1,45 @@
+#!/bin/sh
+# Aider on Claude Sonnet 5.5, high effort, through GitHub Copilot's API,
+# as code-server's stack/code-server/aider-copilot. The aider-copilot MCP
+# server (stack/aider-mcp/server.py with AIDER_MCP_MODEL=copilot) runs
+# this.
+#
+# The key is the GitHub token `copilot login` saved in the Copilot CLI's
+# config.json, under ${COPILOT_HOME:-$HOME/.copilot} as the CLI looks it
+# up, so a new login is picked up on the next run. The CLI writes //
+# comment lines above the JSON. Hermes starts MCP servers with
+# HOME=/opt/data, but its terminal, where `copilot login` runs, has
+# HOME=/opt/data/home, so ~/.hermes/config.yaml sets COPILOT_HOME to
+# /opt/data/home/.copilot for this server.
+#
+# --reasoning-effort high --no-check-model-accepts-settings: aider sends
+# reasoning_effort only to models it knows accept it, and this one is
+# not in its list.
+# --no-show-model-warnings: without it every run stops at an interactive
+# "Open documentation url?" prompt, for the same reason.
+# --no-detect-urls: keeps a model from making aider fetch every
+# URL-like string it writes into the chat.
+config="${COPILOT_HOME:-$HOME/.copilot}/config.json"
+token="$(python3 - "$config" <<'EOF'
+import json
+import sys
+try:
+    with open(sys.argv[1]) as handle:
+        text = "".join(line for line in handle
+                       if not line.lstrip().startswith("//"))
+    settings = json.loads(text)
+    user = settings["lastLoggedInUser"]
+    token = settings["authTokens"][user["host"] + ":" + user["login"]]["token"]
+except (OSError, ValueError, KeyError, TypeError):
+    sys.exit(1)
+if not isinstance(token, str) or not token.strip():
+    sys.exit(1)
+print(token)
+EOF
+)" || { echo "aider-copilot: no Copilot login in $config;" \
+  "run copilot login" >&2; exit 1; }
+export OPENAI_API_BASE="https://api.githubcopilot.com"
+export OPENAI_API_KEY="$token"
+exec aider --model openai/claude-sonnet-5.5 \
+  --reasoning-effort high --no-check-model-accepts-settings \
+  --no-show-model-warnings --no-detect-urls "$@"

@@ -2,7 +2,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["mcp==2.3.0"]
 # ///
-"""Stdio MCP server that hands a coding task to aider on Gemini or Opus.
+"""Stdio MCP server: hands a coding task to aider on Gemini, Opus or Copilot.
 
 Claude Code and opencode cannot use cli-proxy-api's Antigravity Gemini
 models themselves: Antigravity answers their system prompts with a 429.
@@ -15,13 +15,17 @@ text does.
 AIDER_MCP_MODEL=opus runs the aider-opus wrapper instead, on Opus 5.5
 through litellm's antigravity/opus-5.5-high (also on Antigravity), and
 names the server aider-opus; gemini, the default, keeps aider-gemini.
+AIDER_MCP_MODEL=copilot runs aider-copilot, on Claude Sonnet 5.5
+through GitHub Copilot's API with the Copilot CLI's login, and names
+the server aider-copilot.
 
 The client starts it over stdio, so aider sees the same files the
-client does: `uv run --script server.py`. One aider run at a time,
-for either model, since every run shares one Antigravity account,
-and a rejected request cools it down for all runs. The lock file sits next to
-this file, which the host, code-server and Hermes all run from the
-same mounted path, so one lock covers all three.
+client does: `uv run --script server.py`. One aider run at a time
+per account: Gemini and Opus share one Antigravity account, and a
+rejected request cools it down for both, so they share a lock; Copilot
+has its own. The lock files sit next to this file, which the host,
+code-server and Hermes all run from the same mounted path, so each lock
+covers all three.
 
 aider runs without git (it never commits or touches .gitignore) and
 keeps its history files in a temporary directory, not in workdir.
@@ -45,15 +49,21 @@ from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
     ToolError)
 
 # Per model: the server's name and wrapper, the model as the server's
-# instructions name it, and what to tell the caller after a 429.
+# instructions name it, what to tell the caller after a 429, and the
+# lock file of the account it runs on.
 _MODELS = {
     "gemini": ("aider-gemini", "Gemini 4 Neon (xhigh effort)",
                "Gemini rate-limited the request; the shared account may be "
-               "cooling down for 1-2 minutes."),
+               "cooling down for 1-2 minutes.", ".aider-mcp.lock"),
     "opus": ("aider-opus", "Opus 5.5 (high effort) through litellm",
              "Antigravity's Opus quota rate-limited the request; it is "
              "small and may be used up for hours, so hand the task to "
-             "another coder."),
+             "another coder.", ".aider-mcp.lock"),
+    "copilot": ("aider-copilot",
+                "Claude Sonnet 5.5 (high effort) through GitHub Copilot",
+                "GitHub Copilot rate-limited the request; try again later "
+                "or hand the task to another coder.",
+                ".aider-mcp-copilot.lock"),
 }
 
 
@@ -65,11 +75,11 @@ def _model(name):
     return _MODELS[name]
 
 
-_COMMAND, _MODEL_TEXT, _RATE_LIMITED_HINT = _model(
+_COMMAND, _MODEL_TEXT, _RATE_LIMITED_HINT, _LOCK_NAME = _model(
     os.environ.get("AIDER_MCP_MODEL", "gemini"))
 _TIMEOUT = 900
 _LOCK_WAIT = 300
-_LOCK_FILE = pathlib.Path(__file__).resolve().parent / ".aider-mcp.lock"
+_LOCK_FILE = pathlib.Path(__file__).resolve().parent / _LOCK_NAME
 _MAX_TASK = 20_000
 _MAX_OUTPUT = 40_000
 # --no-git: otherwise --yes-always accepts aider's offer to run git init
@@ -118,7 +128,7 @@ def _read(path):
 
 
 def _lock():
-    """Take the run lock shared by the host, code-server and Hermes; return it.
+    """Take the account's run lock, shared by every client; return it.
 
     Raises ToolError when another run holds it for over _LOCK_WAIT
     seconds. The lock is released when the returned file is closed.

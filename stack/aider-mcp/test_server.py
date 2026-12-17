@@ -249,15 +249,27 @@ class ModelTest(unittest.TestCase):
     def test_each_model_sets_the_wrapper_server_name_and_instructions(self):
         for model, command, text in ((None, "aider-gemini", "Gemini 4 Neon"),
                                      ("gemini", "aider-gemini", "Gemini"),
-                                     ("opus", "aider-opus", "Opus 5.5")):
+                                     ("opus", "aider-opus", "Opus 5.5"),
+                                     ("copilot", "aider-copilot",
+                                      "Sonnet 5.5 (high effort) through "
+                                      "GitHub Copilot")):
             with self.subTest(model=model):
                 loaded = self.load(model)
                 self.assertEqual((loaded._COMMAND, loaded.mcp.name),
                                  (command, command))
                 self.assertIn(text, loaded.mcp.instructions)
 
+    def test_antigravity_models_share_a_lock_and_copilot_has_its_own(self):
+        # Gemini and Opus run on one Antigravity account; Copilot does not.
+        locks = {model: self.load(model)._LOCK_FILE
+                 for model in ("gemini", "opus", "copilot")}
+        self.assertEqual(locks["gemini"], locks["opus"])
+        self.assertNotEqual(locks["copilot"], locks["gemini"])
+        self.assertEqual(locks["copilot"].parent, locks["gemini"].parent)
+
     def test_an_unknown_model_stops_the_server_naming_the_known_ones(self):
-        with self.assertRaisesRegex(SystemExit, "known: gemini, opus"):
+        with self.assertRaisesRegex(SystemExit,
+                                    "known: copilot, gemini, opus"):
             self.load("sonnet")
 
 
