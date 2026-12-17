@@ -1,0 +1,17 @@
+#!/bin/sh
+# Aider on Opus 5.5, high effort, through litellm's
+# antigravity/opus-5.5-high route, as code-server's
+# stack/code-server/aider-opus. Hermes uses host networking, so litellm
+# is the host's port 4001, not its name on the stack's network. The key
+# comes from LITELLM_MASTER_KEY, which ~/.hermes/config.yaml passes from
+# ~/.hermes/.env to the aider-opus MCP server, which runs this.
+#
+# --no-show-model-warnings: the route is not in aider's known-models
+# list, so without it every run stops at an interactive "Open
+# documentation url?" prompt.
+# --no-detect-urls: keeps a model from making aider fetch every
+# URL-like string it writes into the chat.
+export OPENAI_API_BASE="http://127.0.0.1:4001/v1"
+export OPENAI_API_KEY="${LITELLM_MASTER_KEY:?set in ~/.hermes/.env}"
+exec aider --model openai/antigravity/opus-5.5-high \
+  --no-show-model-warnings --no-detect-urls "$@"

@@ -991,6 +991,8 @@ services:
       - KUBECONFIG=/kube/config
       # For aider-gemini, which calls cli-proxy-api with it.
       - CLI_PROXY_API_KEY=${CLI_PROXY_API_KEY}
+      # For aider-opus, which calls litellm-claude-proxy with it.
+      - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY}
     volumes:
        - /var/run/docker.sock:/var/run/docker.sock
        - ~/.kube/config:/kube/config:ro

@@ -494,8 +494,9 @@ RUN python3 -m venv /opt/aider \
  && ln -s /opt/aider/bin/aider /usr/local/bin/aider
 
 # aider-gemini, which points aider at cli-proxy-api's Gemini 4 Neon
-# or Gemini 4 Carbon; see the script for how it reaches the proxy here.
-COPY --chmod=0755 aider-gemini /usr/local/bin/aider-gemini
+# or Gemini 4 Carbon, and aider-opus, at litellm's Opus 5.5 route; see
+# each script for how it reaches its proxy here.
+COPY --chmod=0755 aider-gemini aider-opus /usr/local/bin/
 
 # sinfo, squeue, sbatch, srun, salloc, scancel, sacct and scontrol, each
 # run on the host; see the script for why.

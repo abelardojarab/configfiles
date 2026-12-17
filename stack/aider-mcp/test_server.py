@@ -5,8 +5,13 @@ Run from stack/aider-mcp:
       python -m unittest test_server
 """
 
+# The tests check the module's private helpers and limits directly.
+# pylint: disable=protected-access
+
 import contextlib
 import fcntl
+import importlib
+import os
 import pathlib
 import subprocess
 import tempfile
@@ -16,7 +21,9 @@ from unittest import mock
 from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
     ToolError)
 
-import server
+# The tests expect the default model, whatever the caller's shell sets.
+os.environ.pop("AIDER_MCP_MODEL", None)
+import server  # noqa: E402  pylint: disable=wrong-import-position
 
 # What aider 0.86.2 prints when the model answers 429 (cut to two
 # tries): an error, a retry, and after the last try no retry line.
@@ -128,6 +135,14 @@ class AiderCodeTest(unittest.TestCase):
                                     "RateLimitError(.|\n)*cooling"):
             self.code()
 
+    def test_the_rate_limit_hint_is_the_model_own(self):
+        self.run_aider(output=_RATE_LIMITED)
+        with mock.patch.object(server, "_RATE_LIMITED_HINT",
+                               server._MODELS["opus"][2]):
+            with self.assertRaisesRegex(ToolError, "Opus quota(.|\n)*another "
+                                        "coder"):
+                self.code()
+
     def test_giving_up_on_another_error_raises_without_the_hint(self):
         self.run_aider(output="litellm.AuthenticationError: bad key\n")
         with self.assertRaises(ToolError) as caught:
@@ -214,6 +229,36 @@ class AiderCodeTest(unittest.TestCase):
         self.assertIn("Applied edit to app.py\n\n--- diff ---\n", result)
         self.assertIn("+line 0\n", result)
         self.assertTrue(result.endswith("... (cut; see the files)\n"))
+
+
+class ModelTest(unittest.TestCase):
+    """AIDER_MCP_MODEL picks the wrapper and the server's name."""
+
+    def load(self, model):
+        env = {"AIDER_MCP_MODEL": model} if model else {}
+        with mock.patch.dict(os.environ, env, clear=False):
+            if not model:
+                os.environ.pop("AIDER_MCP_MODEL", None)
+            importlib.reload(server)
+        return server
+
+    # Back to the default the rest of the run imported.
+    def tearDown(self):
+        self.load(None)
+
+    def test_each_model_sets_the_wrapper_server_name_and_instructions(self):
+        for model, command, text in ((None, "aider-gemini", "Gemini 4 Neon"),
+                                     ("gemini", "aider-gemini", "Gemini"),
+                                     ("opus", "aider-opus", "Opus 5.5")):
+            with self.subTest(model=model):
+                loaded = self.load(model)
+                self.assertEqual((loaded._COMMAND, loaded.mcp.name),
+                                 (command, command))
+                self.assertIn(text, loaded.mcp.instructions)
+
+    def test_an_unknown_model_stops_the_server_naming_the_known_ones(self):
+        with self.assertRaisesRegex(SystemExit, "known: gemini, opus"):
+            self.load("sonnet")
 
 
 if __name__ == "__main__":

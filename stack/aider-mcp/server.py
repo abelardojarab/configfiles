@@ -2,7 +2,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["mcp==2.3.0"]
 # ///
-"""Stdio MCP server that hands a coding task to aider on Gemini.
+"""Stdio MCP server that hands a coding task to aider on Gemini or Opus.
 
 Claude Code and opencode cannot use cli-proxy-api's Antigravity Gemini
 models themselves: Antigravity answers their system prompts with a 429.
@@ -12,10 +12,14 @@ caller's working directory, and returns aider's reply and the diff of
 the files it was given. The caller's own model never reaches Gemini; the task
 text does.
 
+AIDER_MCP_MODEL=opus runs the aider-opus wrapper instead, on Opus 5.5
+through litellm's antigravity/opus-5.5-high (also on Antigravity), and
+names the server aider-opus; gemini, the default, keeps aider-gemini.
+
 The client starts it over stdio, so aider sees the same files the
 client does: `uv run --script server.py`. One aider run at a time,
-since every run shares one Gemini account and a rejected request puts
-that account in a cooldown for all of them. The lock file sits next to
+for either model, since every run shares one Antigravity account,
+and a rejected request cools it down for all runs. The lock file sits next to
 this file, which the host, code-server and Hermes all run from the
 same mounted path, so one lock covers all three.
 
@@ -40,7 +44,29 @@ from mcp.types import ToolAnnotations
 from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
     ToolError)
 
-_COMMAND = "aider-gemini"
+# Per model: the server's name and wrapper, the model as the server's
+# instructions name it, and what to tell the caller after a 429.
+_MODELS = {
+    "gemini": ("aider-gemini", "Gemini 4 Neon (xhigh effort)",
+               "Gemini rate-limited the request; the shared account may be "
+               "cooling down for 1-2 minutes."),
+    "opus": ("aider-opus", "Opus 5.5 (high effort) through litellm",
+             "Antigravity's Opus quota rate-limited the request; it is "
+             "small and may be used up for hours, so hand the task to "
+             "another coder."),
+}
+
+
+def _model(name):
+    """Return _MODELS[name]; raises SystemExit naming the known ones."""
+    if name not in _MODELS:
+        raise SystemExit(f"AIDER_MCP_MODEL={name!r}; known: "
+                         f"{', '.join(sorted(_MODELS))}")
+    return _MODELS[name]
+
+
+_COMMAND, _MODEL_TEXT, _RATE_LIMITED_HINT = _model(
+    os.environ.get("AIDER_MCP_MODEL", "gemini"))
 _TIMEOUT = 900
 _LOCK_WAIT = 300
 _LOCK_FILE = pathlib.Path(__file__).resolve().parent / ".aider-mcp.lock"
@@ -60,10 +86,10 @@ _RETRY_LINE = re.compile(r"^Retrying in ", re.MULTILINE)
 _APPLIED_LINE = re.compile(r"^Applied edit to (.+)$", re.MULTILINE)
 
 mcp = MCPServer(
-    "aider-gemini",
+    _COMMAND,
     instructions=(
-        "Hands one well-specified coding task to aider running on Gemini "
-        "4 Neon (xhigh effort). Name the files it may edit; it edits "
+        f"Hands one well-specified coding task to aider running on "
+        f"{_MODEL_TEXT}. Name the files it may edit; it edits "
         "them in place, never uses git, and returns its reply and the "
         "diff. Runs one task at a time; review the diff before relying "
         "on it."),
@@ -197,7 +223,7 @@ _EDITS = ToolAnnotations(readOnlyHint=False, destructiveHint=True)
 @mcp.tool(annotations=_EDITS)
 def aider_code(task: str, workdir: str, files: list[str],
                read_only_files: list[str] | None = None) -> str:
-    """Run aider on Gemini once: it edits files under workdir for task.
+    """Run aider once: it edits files under workdir for task.
 
     files are the paths, relative to workdir, aider may edit or create;
     read_only_files it may only read. Returns aider's reply followed by
@@ -205,8 +231,8 @@ def aider_code(task: str, workdir: str, files: list[str],
     long task, a workdir that is not a directory, a path outside
     workdir or naming a directory, aider missing or another run
     holding the lock; and, with the diff so far, for a timeout, aider
-    failing or giving up on an LLM error (saying when Gemini
-    rate-limited it), or aider editing a file not in files.
+    failing or giving up on an LLM error (saying when the model was
+    rate-limited), or aider editing a file not in files.
     """
     if not task.strip() or len(task) > _MAX_TASK:
         raise ToolError(f"task must be 1 to {_MAX_TASK} characters")
@@ -244,8 +270,7 @@ def aider_code(task: str, workdir: str, files: list[str],
     if code != 0 or error:
         hint = ""
         if error == "RateLimitError":
-            hint = ("Gemini rate-limited the request; the shared account "
-                    "may be cooling down for 1-2 minutes.\n")
+            hint = f"{_RATE_LIMITED_HINT}\n"
         detail = f"exit {code}, {error}" if error else f"exit {code}"
         raise ToolError(f"aider failed ({detail}).\n{hint}{report}")
     unlisted = _unlisted(output, editable)

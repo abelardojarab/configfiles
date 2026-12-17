@@ -1,0 +1,19 @@
+#!/bin/sh
+# Aider on Opus 5.5, high effort, through litellm's
+# antigravity/opus-5.5-high route (cli-proxy-api's Antigravity account
+# behind it), as the host's ~/.local/bin/aider-opus. Inside the
+# container litellm is reached by name on the stack's network, not
+# through the host's port 4001, and its key comes from
+# LITELLM_MASTER_KEY, which docker-compose.yml passes in from stack/.env.
+# The aider-opus MCP server (stack/aider-mcp/server.py with
+# AIDER_MCP_MODEL=opus) runs this.
+#
+# --no-show-model-warnings: the route is not in aider's known-models
+# list, so without it every run stops at an interactive "Open
+# documentation url?" prompt.
+# --no-detect-urls: keeps a model from making aider fetch every
+# URL-like string it writes into the chat.
+export OPENAI_API_BASE="http://litellm-claude-proxy:4000/v1"
+export OPENAI_API_KEY="${LITELLM_MASTER_KEY:?set in docker-compose.yml}"
+exec aider --model openai/antigravity/opus-5.5-high \
+  --no-show-model-warnings --no-detect-urls "$@"
