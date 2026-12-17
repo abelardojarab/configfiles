@@ -16,14 +16,23 @@ ever exercises it.
 For every directory the change touches (and its parent, if the change adds a
 new file):
 
-1. List every file and open the ones whose names or symbols relate to the
+1. Read the directory's own enforced rules first. Before the files, look for
+   the standards something will check the change against: a contributor or
+   agent instruction file, an owners file with a review configuration, a
+   policy or steward directory, a rules document, a design-principles page, a
+   lint or analyzer configuration. Read them in full and say in the note
+   which ones apply. They are not style advice: an automated reviewer or a
+   presubmit blocks on them, so learning them from its findings costs a
+   review round each, and they are checked in and readable before the first
+   line of code is written.
+2. List every file and open the ones whose names or symbols relate to the
    problem. For each, note what it computes, where its logic lives (helper
    library, test, binary) and how that logic is tested.
-2. Read the history: the last ~20 changes to the directory (`git log -n 20 --
+3. Read the history: the last ~20 changes to the directory (`git log -n 20 --
    <dir>` or `jj log -r 'files("<dir>")' --limit 20`), and read the 3-5 most
    relevant in full. Note how comparable changes were split, what their
    descriptions contained and what reviewers asked for in them.
-3. Find the closest precedent: the existing function, test or change that
+4. Find the closest precedent: the existing function, test or change that
    solves the most similar problem. The new code follows its placement, naming,
    key types, error handling, test shape and split into changes, unless there
    is a stated reason not to.
@@ -37,6 +46,8 @@ new file):
 
 Post a short "Pattern scan" note in the reply to the user (5-10 lines):
 
+- The directory's enforced rules that apply, by path, and anything in them
+  this change has to satisfy.
 - Files read, and the closest precedent (a helper and its test, a guard test, a
   past change).
 - Where the new logic will live and why that matches the precedent.
