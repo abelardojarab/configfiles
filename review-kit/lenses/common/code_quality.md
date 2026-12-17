@@ -53,6 +53,14 @@ cannot see. Goal: zero code-quality comments. The language lenses
   field absent, zero, negative or fail-closed.
 - Resolved threads stay true: after a rewrite, re-check every thread answered
   "Done".
+- A flag, mode or output documented only in a deeper reference does not exist
+  for the people who look at the entry-point document first. When a change
+  adds or changes a command-line flag, a tool mode, an output section, a
+  top-level key or a column family whose details live in a reference file,
+  the same change adds it to the list in the document a reader reaches first,
+  and the check is a search for the flag or key in that document. Where that
+  document has a length limit, reflow the paragraph that lists its siblings
+  rather than skipping it.
 - Outcome sentences say which entity gets which value.
 
 ## 2. Function comments
