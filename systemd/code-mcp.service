@@ -1,0 +1,29 @@
+[Unit]
+Description=code-mcp: the ~/.gtags source trees as MCP tools over HTTP
+Documentation=file:%h/workspace/configfiles/stack/code-mcp/server.py
+
+[Service]
+# The Docker bridge address, where the host and the stack's containers
+# (as host.docker.internal) reach it; not a LAN address.
+Environment=BIND=172.17.0.1
+Environment=PORT=18110
+# The server reads its bearer token, CODE_MCP_TOKEN, from stack/.env
+# itself, as Docker Compose does for LibreChat, so the rest of that
+# file stays out of this process's environment.
+Environment=CODE_MCP_ENV_FILE=%h/workspace/configfiles/stack/.env
+ExecStart=%h/.local/bin/uv run --quiet --python 3.12 --script %h/workspace/configfiles/stack/code-mcp/server.py
+# Its searches read the same trees as gtags-update.service, but for an
+# agent waiting on the answer: below interactive work and GPU jobs, yet
+# not idle like the nightly index.
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+# Before Docker has made 172.17.0.1 the bind fails; try again.
+Restart=on-failure
+RestartSec=15
+# This host keeps no user journal, so keep the output in a file.
+StandardOutput=append:%h/.cache/code-mcp.log
+StandardError=inherit
+
+[Install]
+WantedBy=default.target
