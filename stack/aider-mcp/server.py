@@ -7,17 +7,17 @@
 Claude Code and opencode cannot use cli-proxy-api's Antigravity Gemini
 models themselves: Antigravity answers their system prompts with a 429.
 aider's prompt passes, so this server runs the aider-gemini wrapper (on
-PATH on the host and in code-server) once per task, in the caller's
-working directory, and returns aider's reply and the diff of the files
-it was given. The caller's own model never reaches Gemini; the task
+PATH on the host, in code-server and in Hermes) once per task, in the
+caller's working directory, and returns aider's reply and the diff of
+the files it was given. The caller's own model never reaches Gemini; the task
 text does.
 
 The client starts it over stdio, so aider sees the same files the
 client does: `uv run --script server.py`. One aider run at a time,
 since every run shares one Gemini account and a rejected request puts
 that account in a cooldown for all of them. The lock file sits next to
-this file, which the host and code-server both run from the same
-mounted path, so one lock covers both.
+this file, which the host, code-server and Hermes all run from the
+same mounted path, so one lock covers all three.
 
 aider runs without git (it never commits or touches .gitignore) and
 keeps its history files in a temporary directory, not in workdir.
@@ -88,7 +88,7 @@ def _read(path):
 
 
 def _lock():
-    """Take the run lock shared by the host and code-server; return it.
+    """Take the run lock shared by the host, code-server and Hermes; return it.
 
     Raises ValueError when another run holds it for over _LOCK_WAIT
     seconds. The lock is released when the returned file is closed.
