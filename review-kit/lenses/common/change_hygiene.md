@@ -260,6 +260,12 @@ The step order around pushing is in `lenses/common/gates.md`; the gate itself is
 
 - Address the comment in code, in the change that introduced that code
   (`stack_shape.md` §1), and push before replying.
+- A fix for a review comment is new code and gets the first upload's checks
+  again: before replying "Done" or pushing, re-run the local review over the
+  stack and the mutation check on every check the fix adds, changes or
+  rewrites (`testing.md` §A). Tests and lint passing is not that check. A fix
+  round that changes what a function promises also updates its comment and
+  the tests of the path it now takes, not only the path it used to fail on.
 - Keep replies short and concrete: what changed, where the proof is, what was
   deliberately not done and why. Leave the thread for the reviewer to resolve
   unless they asked otherwise.
