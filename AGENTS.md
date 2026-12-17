@@ -14,6 +14,9 @@ is relative to the repository root.
 - Every change: `common/change_hygiene.md`, `common/stack_shape.md`,
   `common/design.md`, `common/code_quality.md`
 - Tests: `common/testing.md`
+- Code that measures a running system (probes, samplers, counters,
+  profilers, log scrapers, benchmark harnesses, and the parsers and reports
+  that read what they write): `common/measurement.md`
 - C: `c/c.md`
 - C++: `cpp/cpp.md`
 - CUDA (`.cu`, `.cuh`): `cpp/cpp.md` and `cuda/cuda.md`

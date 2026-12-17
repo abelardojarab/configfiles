@@ -161,3 +161,13 @@ new class of finding here, so every reviewer runs the same list.
     message can't show (an argument the builder drops or routes). A drift
     between the copy and the validator is the same finding, not a reason to
     extend or document the copy.
+26. Code that measures a running system (`lenses/common/measurement.md`).
+    When the change adds or edits a probe, sampler, counter read, profiler
+    call, log-banner match or the parser of such output: name the real run
+    behind it in the description (machine, command, what came back), and
+    for a before/after delta, the check that the key means the same thing
+    at both ends. A capture that is on with no way to turn it off, an
+    artifact whose readers at head were not listed, or a banner match
+    written from one observed run rather than the producer's source is
+    Medium; a delta whose keys can be reallocated between the two reads is
+    High, since it reports a wrong number rather than failing.
