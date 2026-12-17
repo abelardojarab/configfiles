@@ -55,6 +55,16 @@ reviewer asks to shrink.
   exception (§B).
 - Focused tests: 15-40 lines, one scenario each, a 1-2 line rationale comment
   above the test, short IDs (`"o1"`, `"u1"`), no external numbering prefixes.
+- A test that starts a process waits for what it is about to assert on.
+  Nothing orders a spawned process, shell or thread against the test's next
+  line. Before signalling it, killing it, or reading a file it writes, wait
+  for the thing itself: poll for the file with a deadline, read a line the
+  child prints when it is ready, or block on a pipe the child closes. Never
+  sleep a guessed interval, and never assert on a file whose writer may not
+  have reached it yet. Losing the race gives a missing-file error; winning it
+  can be worse, because the assertion passes over an empty value and proves
+  nothing. A test whose result depends on which of two processes is faster is
+  a flake whether or not it has flaked yet.
 - Boundary tests: both sides of every threshold (`x < t` and `x >= t`),
   including IEEE-754 cases at exact rational boundaries (`2 - 1.8 = 0.2`).
 - A check that can run alone is tested alone, both ways. When configuration
