@@ -182,6 +182,25 @@ What a reviewer checks in the design of production code: what to expose, which b
   bullet forbids.
 - No O(N^2) sibling scans: precompute group totals in a first pass so each
   member evaluation computes the remaining sibling slack in O(1).
+- A query says what the engine may skip. Every query a change adds answers
+  four questions, and the description says what it scans and how long it takes
+  on a realistic input:
+  - Can the engine use the index or the sort order? Keep the filtered or
+    joined column bare, with no cast, date truncation, arithmetic or function
+    wrapped around it, and put the bounding table where the planner can bind
+    it. A large table on the left of a cross join with the bounding window can
+    make the window's columns unusable for that table's index selection, so a
+    sorted binary search degrades into a full scan.
+  - Is a CTE read more than once? Materialize it, or the engine inlines it
+    into each reader and runs it again each time. One CTE read three times is
+    three scans and three sorts.
+  - Is the same table aggregated several times? Collapse the passes into one
+    grouped scan keyed by whatever differs between them.
+  - Is every projected column read? A column no consumer reads still costs its
+    scan and widens its sort.
+- Measure the query rather than reasoning about it: a query a change adds
+  comes with its plan or its timing on the largest realistic input, in the
+  description.
 - Pass existing data down instead of querying again.
 
 ## 4. Architecture
