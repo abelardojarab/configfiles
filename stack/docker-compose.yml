@@ -1251,6 +1251,8 @@ services:
       - CLI_PROXY_API_KEY=${CLI_PROXY_API_KEY}
       # For the openai-api/* routes in ~/containers/litellm/config.yaml.
       - OPENAI_API_KEY=${OPENAI_API_KEY}
+      # GitHub token from `copilot login`, for the copilot/* routes.
+      - COPILOT_GITHUB_TOKEN=${COPILOT_GITHUB_TOKEN:-}
       # ChatGPT sign-in for the gpt-* and codex-* routes when the client sends
       # no ChatGPT token of its own (LibreChat does not; Codex does). litellm
       # refreshes its auth.json (access_token, refresh_token, id_token,
