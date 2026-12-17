@@ -320,9 +320,6 @@ services:
       - MAIL_MCP_TOKEN=${MAIL_MCP_TOKEN:-}
       # Bearer token for code-mcp on the host (librechat.yaml's code).
       - CODE_MCP_TOKEN=${CODE_MCP_TOKEN:-}
-      # GitHub token from `copilot login` (librechat.yaml's GitHub Copilot
-      # endpoint).
-      - COPILOT_GITHUB_TOKEN=${COPILOT_GITHUB_TOKEN:-}
       - AVIATION_STACK_API_KEY=${AVIATION_STACK_API_KEY}
       - BRAVE_API_KEY=${BRAVE_API_KEY}
       - RAG_API_URL=http://rag_api:8000
