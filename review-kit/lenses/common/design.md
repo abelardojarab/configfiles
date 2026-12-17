@@ -243,3 +243,9 @@ general rule, not the incident.
   exact rational sums don't fail on IEEE-754 rounding.
 - A requested knob in an issue is a hypothesis: check it in code and data
   before applying it.
+- Wait on an event, not on a clock. Where the thing waited for can signal
+  readiness (a file descriptor, an end of stream, a notification, a process
+  exit), wait on that signal; a `sleep` loop that re-checks a condition is
+  slower when the wait is short and flaky when it is long. A poll with a
+  timeout is the fallback when nothing can signal, and its comment says what
+  could not.
