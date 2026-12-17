@@ -22,7 +22,7 @@
 # for Jujutsu repositories
 # and the editor's jj extensions; gh for GitHub; gcloud for Google Cloud
 # and Gemini Code Assist; Claude Code, the Gemini CLI, aider, opencode,
-# xAI's Grok CLI and OpenAI's Codex CLI;
+# xAI's Grok CLI, OpenAI's Codex CLI and GitHub's Copilot CLI;
 # GNU Global with exuberant-ctags for source tagging; the Slurm
 # commands, run on the host for its cluster; and everyday
 # command-line tools, tig, fzf, bat and nvtop among them.
@@ -356,6 +356,22 @@ RUN curl -fsSL -o /tmp/codex.tgz "${CODEX_URL}/${CODEX_TGZ}" \
  && echo 'check_for_update_on_startup = false' > /etc/codex/config.toml \
  && rm -f /tmp/codex.tgz /tmp/codex-x86_64-unknown-linux-musl \
       /tmp/codex-host.tgz /tmp/codex-code-mode-host-x86_64-unknown-linux-musl
+
+# GitHub's Copilot CLI, the binary from its GitHub release, checked
+# against the SHA-256 GitHub publishes for the asset. A rebuild with a
+# new pin updates it, so its auto-update is off (COPILOT_AUTO_UPDATE, the
+# variable `copilot help environment` names). `copilot login` signs it in
+# to a GitHub account with Copilot; it keeps its state in ~/.copilot on
+# /config.
+ARG COPILOT_URL=https://github.com/github/copilot-cli/releases/download
+ARG COPILOT_TGZ=v1.0.128/copilot-linux-x64.tar.gz
+ARG COPILOT_SUM=9447e637f62009e9147de6708f147a90104d61bbc1fc8a1ace9de5bea32922db
+ENV COPILOT_AUTO_UPDATE=false
+RUN curl -fsSL -o /tmp/copilot.tgz "${COPILOT_URL}/${COPILOT_TGZ}" \
+ && echo "${COPILOT_SUM}  /tmp/copilot.tgz" | sha256sum -c - \
+ && tar -C /tmp -xzf /tmp/copilot.tgz copilot \
+ && install -m 0755 /tmp/copilot /usr/local/bin/copilot \
+ && rm -f /tmp/copilot.tgz /tmp/copilot
 
 # LLVM 23, the current stable branch, from apt.llvm.org, as the default
 # clang, clangd, clang-format, clang-tidy, lld and lldb (linked into

@@ -1,9 +1,10 @@
 # Thin wrapper around the upstream Hermes Agent image, adding the coding-agent
 # CLIs that Hermes' bundled skills (autonomous-ai-agents/opencode, /codex)
-# drive through its terminal tool, plus Claude Code, aider, kubectl, helm and
-# the Docker CLI, as code-server has them. All but the Docker CLI, which
-# tracks Docker's repository as in code-server, are pinned so a rebuild
-# never changes them silently; bump the versions here on purpose.
+# drive through its terminal tool, plus Claude Code, GitHub's Copilot CLI,
+# aider, kubectl, helm and the Docker CLI, as code-server has them. All but
+# the Docker CLI, which tracks Docker's repository as in code-server, are
+# pinned so a rebuild never changes them silently; bump the versions here
+# on purpose.
 #
 # The base is built from the upstream checkout, untouched:
 #   docker build -t hermes-agent-upstream ~/containers/hermes-agent-src
@@ -17,10 +18,14 @@ FROM hermes-agent-upstream:latest
 # Root is already the base image's user: its s6 entrypoint drops to the
 # hermes user itself, so there is no USER to switch back to.
 USER root
+# The npm package runs Copilot's standalone binary, which downloads and
+# runs newer versions unless COPILOT_AUTO_UPDATE is false, as in
+# code-server.
+ENV COPILOT_AUTO_UPDATE=false
 RUN npm install -g --no-fund --no-audit \
-      opencode-ai@1.19.6 @openai/codex@0.174.0 \
+      opencode-ai@1.19.6 @openai/codex@0.174.0 @github/copilot@1.0.128 \
  && npm cache clean --force \
- && opencode --version && codex --version
+ && opencode --version && codex --version && copilot --version
 
 # kubectl and helm for the host's cluster, at code-server's pins (see
 # stack/code-server/Dockerfile for why these versions). The kubeconfig
