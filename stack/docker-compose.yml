@@ -1001,6 +1001,12 @@ services:
        # for the links that point there.
        - ~/.gtags:/home/abelardojara/.gtags
        - /media/workspace:/media/workspace:ro
+       # nvcpu/dev in the scratch tree, the target of the index's nvcpu-dev
+       # link; read-only, and none of the scratch tree's docs or builds.
+       - type: bind
+         source: /home/scratch.abelardoj_denver-info/nvcpu/dev
+         target: /home/scratch.abelardoj_denver-info/nvcpu/dev
+         read_only: true
        # The host's CUDA toolkit, for Nsight and clangd's CUDA support.
        - /usr/local/cuda-12.9:/usr/local/cuda:ro
        # The host's Nsight Compute and Systems, at the paths CUDA's ncu and
