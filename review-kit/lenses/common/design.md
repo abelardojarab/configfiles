@@ -132,6 +132,16 @@ What a reviewer checks in the design of production code: what to expose, which b
 
 ## 3. One canonical formula, ordering and dispatch
 
+- One module owns each concern; extend it rather than forking a parallel one.
+  Before adding a file, flag, collector, parser or output format, find the
+  module that already owns that concern and extend it, even when the new need
+  differs in detail. A second module doing the same job splits the fixes, the
+  tests and the documentation between them, and readers find whichever they
+  find first. A new module is allowed only when no existing one fits, and the
+  description says on an `Owning module:` line which one was considered and
+  why it does not. The forks worth naming: a third output format beside two
+  that already exist, a copied lookup of where a tool is installed, and a
+  probe added to a caller instead of the module that owns that lifecycle.
 - One copy of any domain formula, comparator or dispatch table per concept. A
   second candidate struct plus comparator that re-derives score-then-identity
   is a duplicate even if the keys differ.
