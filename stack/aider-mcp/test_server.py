@@ -13,6 +13,9 @@ import tempfile
 import unittest
 from unittest import mock
 
+from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
+    ToolError)
+
 import server
 
 # What aider 0.86.2 prints when the model answers 429 (cut to two
@@ -66,9 +69,9 @@ class AiderCodeTest(unittest.TestCase):
         )
         for task, workdir, files in cases:
             with (self.subTest(workdir=workdir, files=files, task=task[:5]),
-                  self.assertRaises(ValueError)):
+                  self.assertRaises(ToolError)):
                 server.aider_code(task, workdir, files)
-        with self.assertRaisesRegex(ValueError, "outside"):
+        with self.assertRaisesRegex(ToolError, "outside"):
             server.aider_code("fix", str(self.root), ["app.py"],
                               read_only_files=["/etc/passwd"])
         run.assert_not_called()
@@ -111,7 +114,7 @@ class AiderCodeTest(unittest.TestCase):
     def test_nonzero_exit_raises_with_the_diff_and_no_hint(self):
         self.run_aider(returncode=2, output="bad edit format\n",
                        edit=lambda root: (root / "app.py").write_text("z\n"))
-        with self.assertRaises(ValueError) as caught:
+        with self.assertRaises(ToolError) as caught:
             self.code()
         message = str(caught.exception)
         self.assertIn("(exit 2).", message)
@@ -121,13 +124,13 @@ class AiderCodeTest(unittest.TestCase):
     def test_giving_up_on_a_rate_limit_raises_with_the_hint(self):
         # aider exits 0 after its last retry fails.
         self.run_aider(output=_RATE_LIMITED)
-        with self.assertRaisesRegex(ValueError,
+        with self.assertRaisesRegex(ToolError,
                                     "RateLimitError(.|\n)*cooling"):
             self.code()
 
     def test_giving_up_on_another_error_raises_without_the_hint(self):
         self.run_aider(output="litellm.AuthenticationError: bad key\n")
-        with self.assertRaises(ValueError) as caught:
+        with self.assertRaises(ToolError) as caught:
             self.code()
         self.assertIn("AuthenticationError", str(caught.exception))
         self.assertNotIn("cooling", str(caught.exception))
@@ -144,19 +147,19 @@ class AiderCodeTest(unittest.TestCase):
         with (mock.patch.object(server.subprocess, "run",
                                 side_effect=timeout),
               self.assertRaisesRegex(
-                  ValueError, "took over 900s.\nworking(.|\n)*\\+x = 5")):
+                  ToolError, "took over 900s.\nworking(.|\n)*\\+x = 5")):
             self.code()
 
     def test_missing_aider_raises(self):
         with (mock.patch.object(server.shutil, "which", return_value=None),
-              self.assertRaisesRegex(ValueError, "not on PATH")):
+              self.assertRaisesRegex(ToolError, "not on PATH")):
             self.code()
 
     def test_edits_to_files_not_listed_raise(self):
         self.run_aider(output="Applied edit to other.py\n"
                        "Applied edit to app.py\n"
                        "Applied edit to other.py\n")
-        with self.assertRaisesRegex(ValueError, "not in files: other.py\\.\n"):
+        with self.assertRaisesRegex(ToolError, "not in files: other.py\\.\n"):
             self.code()
 
     def test_listed_edits_resolve_like_aider_for_one_and_many_files(self):
@@ -189,7 +192,7 @@ class AiderCodeTest(unittest.TestCase):
         with (open(server._LOCK_FILE, "a") as held,
               mock.patch.object(server, "_LOCK_WAIT", 0)):
             fcntl.flock(held, fcntl.LOCK_EX)
-            with self.assertRaisesRegex(ValueError, "still running"):
+            with self.assertRaisesRegex(ToolError, "still running"):
                 self.code()
         run.assert_not_called()
         self.code()

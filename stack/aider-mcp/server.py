@@ -35,6 +35,10 @@ import time
 
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
+# A ToolError's message reaches the caller; any other exception shows
+# only "Error executing tool <name>".
+from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
+    ToolError)
 
 _COMMAND = "aider-gemini"
 _TIMEOUT = 900
@@ -69,13 +73,13 @@ mcp = MCPServer(
 def _inside(workdir, name):
     """Return name resolved under workdir.
 
-    Raises ValueError if it is outside workdir or is a directory.
+    Raises ToolError if it is outside workdir or is a directory.
     """
     path = (workdir / name).resolve()
     if not path.is_relative_to(workdir):
-        raise ValueError(f"{name!r} is outside workdir {workdir}")
+        raise ToolError(f"{name!r} is outside workdir {workdir}")
     if path.is_dir():
-        raise ValueError(f"{name!r} is a directory, not a file")
+        raise ToolError(f"{name!r} is a directory, not a file")
     return path
 
 
@@ -90,7 +94,7 @@ def _read(path):
 def _lock():
     """Take the run lock shared by the host, code-server and Hermes; return it.
 
-    Raises ValueError when another run holds it for over _LOCK_WAIT
+    Raises ToolError when another run holds it for over _LOCK_WAIT
     seconds. The lock is released when the returned file is closed.
     """
     # Returned open: the caller's with block closes it, which unlocks.
@@ -103,7 +107,7 @@ def _lock():
         except BlockingIOError:
             if time.monotonic() > deadline:
                 handle.close()
-                raise ValueError(
+                raise ToolError(
                     f"another aider task is still running after "
                     f"{_LOCK_WAIT}s; try again later") from None
             time.sleep(2)
@@ -197,7 +201,7 @@ def aider_code(task: str, workdir: str, files: list[str],
 
     files are the paths, relative to workdir, aider may edit or create;
     read_only_files it may only read. Returns aider's reply followed by
-    the unified diff of files. Raises ValueError for an empty or too
+    the unified diff of files. Raises ToolError for an empty or too
     long task, a workdir that is not a directory, a path outside
     workdir or naming a directory, aider missing or another run
     holding the lock; and, with the diff so far, for a timeout, aider
@@ -205,12 +209,12 @@ def aider_code(task: str, workdir: str, files: list[str],
     rate-limited it), or aider editing a file not in files.
     """
     if not task.strip() or len(task) > _MAX_TASK:
-        raise ValueError(f"task must be 1 to {_MAX_TASK} characters")
+        raise ToolError(f"task must be 1 to {_MAX_TASK} characters")
     root = pathlib.Path(workdir).resolve()
     if not root.is_dir():
-        raise ValueError(f"workdir is not a directory: {workdir}")
+        raise ToolError(f"workdir is not a directory: {workdir}")
     if not files:
-        raise ValueError("name at least one file aider may edit")
+        raise ToolError("name at least one file aider may edit")
     # Without duplicates: aider's root for one file differs from many.
     editable = list(dict.fromkeys(
         _inside(root, name) for name in files))
@@ -218,7 +222,7 @@ def aider_code(task: str, workdir: str, files: list[str],
         _inside(root, name) for name in read_only_files or []))
     command = shutil.which(_COMMAND)
     if not command:
-        raise ValueError(f"{_COMMAND} is not on PATH")
+        raise ToolError(f"{_COMMAND} is not on PATH")
     with _lock(), tempfile.TemporaryDirectory() as scratch:
         before = {path: _read(path) for path in editable}
         # "Task:" first: aider runs a message starting with / or ! as
@@ -235,7 +239,7 @@ def aider_code(task: str, workdir: str, files: list[str],
         diff = _diff(root, before)
     report = f"{_tail(output)}\n\n--- diff ---\n{diff}"
     if code is None:
-        raise ValueError(f"aider took over {_TIMEOUT}s.\n{report}")
+        raise ToolError(f"aider took over {_TIMEOUT}s.\n{report}")
     error = _gave_up(output)
     if code != 0 or error:
         hint = ""
@@ -243,11 +247,11 @@ def aider_code(task: str, workdir: str, files: list[str],
             hint = ("Gemini rate-limited the request; the shared account "
                     "may be cooling down for 1-2 minutes.\n")
         detail = f"exit {code}, {error}" if error else f"exit {code}"
-        raise ValueError(f"aider failed ({detail}).\n{hint}{report}")
+        raise ToolError(f"aider failed ({detail}).\n{hint}{report}")
     unlisted = _unlisted(output, editable)
     if unlisted:
-        raise ValueError(f"aider also edited files not in files: "
-                         f"{', '.join(unlisted)}.\n{report}")
+        raise ToolError(f"aider also edited files not in files: "
+                        f"{', '.join(unlisted)}.\n{report}")
     return report
 
 

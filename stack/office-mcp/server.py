@@ -35,6 +35,10 @@ from pathlib import Path
 from typing import Literal
 
 from mcp.server.mcpserver import Image, MCPServer
+# A ToolError's message reaches the caller; any other exception shows
+# only "Error executing tool <name>".
+from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
+    ToolError)
 
 _WORKSPACE = Path("/home/abelardojara/workspace")
 _OUT_DIR = _WORKSPACE / "agent-files"
@@ -46,6 +50,7 @@ _NC_USER = os.environ.get("NEXTCLOUD_USER", "")
 _NC_PASSWORD = os.environ.get("NEXTCLOUD_APP_PASSWORD", "")
 _NC_FOLDER = "Agent Files"
 _TIMEOUT = 300
+_PANDOC_TIMEOUT = 120
 # Markdown in: raw HTML, YAML or title-block metadata and attribute
 # syntax ({src=...} on spans, divs, headings, links, code) off, since
 # each can name a file to load; raw TeX off, so a stray backslash
@@ -87,10 +92,10 @@ def _out_path(name, suffix):
 
 
 def _file_under(path, root):
-    """Resolve a path; raise ValueError unless it is a file under root."""
+    """Resolve a path; raise ToolError unless it is a file under root."""
     resolved = Path(path).resolve()
     if not resolved.is_relative_to(root) or not resolved.is_file():
-        raise ValueError(f"not a file under {root}: {path}")
+        raise ToolError(f"not a file under {root}: {path}")
     return resolved
 
 
@@ -150,7 +155,8 @@ def _share(path):
 def _image_request(route, data, content_type):
     """Call image-gen and return the image bytes it made.
 
-    Raises ValueError with image-gen's message when it refuses.
+    Raises ToolError with image-gen's message when it refuses, and
+    when it is unreachable or times out.
     """
     req = urllib.request.Request(
         f"{_IMAGE_GEN}/{route}", data=data, method="POST",
@@ -161,7 +167,10 @@ def _image_request(route, data, content_type):
             b64 = json.load(resp)["data"][0]["b64_json"]
     except urllib.error.HTTPError as err:
         detail = err.read().decode(errors="replace")[:300]
-        raise ValueError(f"image-gen {err.code}: {detail}") from err
+        raise ToolError(f"image-gen {err.code}: {detail}") from err
+    except OSError as err:  # refused, reset or timed out
+        raise ToolError(f"image-gen unreachable or timed out: {err}"
+                        ) from err
     return base64.b64decode(b64)
 
 
@@ -176,15 +185,18 @@ def _image_reply(data, name):
 def _run_pandoc(args, stdin):
     """Run pandoc in _PANDOC_ENV and return its output.
 
-    Raises ValueError with pandoc's own message if it fails.
+    Raises ToolError with pandoc's own message if it fails, and when
+    it runs past _PANDOC_TIMEOUT seconds.
     """
     try:
         return subprocess.run(["pandoc", *args], input=stdin, check=True,
-                              capture_output=True, timeout=120,
+                              capture_output=True, timeout=_PANDOC_TIMEOUT,
                               env=_PANDOC_ENV).stdout
     except subprocess.CalledProcessError as err:
         detail = err.stderr.decode(errors="replace").strip()[:300]
-        raise ValueError(f"pandoc failed: {detail}") from err
+        raise ToolError(f"pandoc failed: {detail}") from err
+    except subprocess.TimeoutExpired:
+        raise ToolError(f"pandoc took over {_PANDOC_TIMEOUT}s") from None
 
 
 def _image_nodes(ast):
@@ -204,7 +216,7 @@ def _parse_markdown(markdown, for_pdf=False):
     """Parse Markdown to pandoc JSON; return it and its images.
 
     Each image target becomes a plain name (img-1.png, ...) and the
-    returned dict maps those names to the image bytes. Raises ValueError
+    returned dict maps those names to the image bytes. Raises ToolError
     for an image that is not a PNG, JPEG or WebP file under _OUT_DIR
     (only PNG and JPEG when for_pdf, since LuaLaTeX cannot read WebP).
     """
@@ -216,10 +228,10 @@ def _parse_markdown(markdown, for_pdf=False):
         data = _file_under(target, _OUT_DIR).read_bytes()
         kind = _image_format(data)
         if kind is None:
-            raise ValueError(f"not an image: {target}")
+            raise ToolError(f"not an image: {target}")
         if for_pdf and kind == "webp":
-            raise ValueError(f"a pdf cannot hold a WebP image: {target}; "
-                             "use a PNG or JPEG")
+            raise ToolError(f"a pdf cannot hold a WebP image: {target}; "
+                            "use a PNG or JPEG")
         name = f"img-{len(images) + 1}.{kind}"
         images[name] = data
         node["c"][2][0] = name
@@ -239,14 +251,14 @@ def _inline(ast, images):
 def _inputs(paths):
     """Read files under _OUT_DIR for a render job, keyed by base name.
 
-    Raises ValueError for a path outside _OUT_DIR or two files with the
+    Raises ToolError for a path outside _OUT_DIR or two files with the
     same name.
     """
     files = {}
     for path in paths:
         source = _file_under(path, _OUT_DIR)
         if source.name in files:
-            raise ValueError(f"two input files named {source.name}")
+            raise ToolError(f"two input files named {source.name}")
         files[source.name] = source.read_bytes()
     return files
 
@@ -255,7 +267,7 @@ def _render(job, files=None):
     """Run a job in office-render; return the output's bytes and notes.
 
     The notes are LaTeX's "Missing character" warnings, text a font
-    lacked and left out, for the reply to pass on. Raises ValueError
+    lacked and left out, for the reply to pass on. Raises ToolError
     with office-render's reason and the end of the tool's log (a LaTeX
     error, say) when the job fails or office-render cannot be reached.
     """
@@ -273,10 +285,10 @@ def _render(job, files=None):
             detail = f"{reply['error']}\n{reply.get('log', '')[-1500:]}"
         except (ValueError, LookupError):
             detail = f"HTTP {err.code}"
-        raise ValueError(f"office-render: {detail}") from err
+        raise ToolError(f"office-render: {detail}") from err
     except OSError as err:  # refused, reset or timed out
-        raise ValueError(f"office-render unreachable or timed out: {err}"
-                         ) from err
+        raise ToolError(f"office-render unreachable or timed out: {err}"
+                        ) from err
     missing = re.findall(r"Missing character: [^\n]*", reply.get("log", ""))
     return base64.b64decode(reply["b64"]), list(dict.fromkeys(missing))[:5]
 
@@ -330,7 +342,7 @@ def edit_image(image_path: str, prompt: str, filename: str = "") -> list:
     image = source.read_bytes()
     kind = _image_format(image)
     if kind is None:
-        raise ValueError(f"not a PNG, JPEG or WebP image: {image_path}")
+        raise ToolError(f"not a PNG, JPEG or WebP image: {image_path}")
     boundary = "office-mcp-boundary"
     form = (f"--{boundary}\r\nContent-Disposition: form-data; "
             f'name="prompt"\r\n\r\n').encode() + prompt.encode() + (
@@ -444,8 +456,8 @@ def render_gnuplot(script: str, output: Literal["png", "svg", "pdf"] = "png",
     files = _inputs(input_files or [])
     if data:
         if "data.dat" in files:
-            raise ValueError("pass data or an input file named data.dat, "
-                             "not both")
+            raise ToolError("pass data or an input file named data.dat, "
+                            "not both")
         files["data.dat"] = data.encode()
     rendered = _render({"job": "gnuplot", "to": output, "source": script},
                        files)

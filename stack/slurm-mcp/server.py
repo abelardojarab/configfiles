@@ -19,6 +19,10 @@ import subprocess
 
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
+# A ToolError's message reaches the caller; any other exception shows
+# only "Error executing tool <name>".
+from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
+    ToolError)
 
 _TIMEOUT = 30
 _MAX_OUTPUT = 60_000
@@ -44,18 +48,18 @@ mcp = MCPServer(
 def _slurm(*args):
     """Run a Slurm client command; return its output, or the error.
 
-    Raises ValueError with the command's message when it fails, so the
+    Raises ToolError with the command's message when it fails, so the
     tool call reports it.
     """
     try:
         done = subprocess.run(list(args), capture_output=True, text=True,
                               timeout=_TIMEOUT, check=False)
     except subprocess.TimeoutExpired:
-        raise ValueError(f"{args[0]} took over {_TIMEOUT}s") from None
+        raise ToolError(f"{args[0]} took over {_TIMEOUT}s") from None
     # Some errors (squeue -u for an unknown user) exit 0 with only a
     # header on stdout; the message on stderr is what matters.
     if done.returncode != 0 or "error" in done.stderr.lower():
-        raise ValueError(f"{args[0]} failed: {done.stderr.strip()[:2000]}")
+        raise ToolError(f"{args[0]} failed: {done.stderr.strip()[:2000]}")
     out = done.stdout.strip() or "(no output)"
     if len(out) > _MAX_OUTPUT:
         out = out[:_MAX_OUTPUT] + "\n... (cut; narrow the query)"
@@ -63,9 +67,9 @@ def _slurm(*args):
 
 
 def _check(value, pattern, what):
-    """Return value if it fully matches pattern, else raise ValueError."""
+    """Return value if it fully matches pattern, else raise ToolError."""
     if not pattern.fullmatch(value):
-        raise ValueError(f"not a valid {what}: {value!r}")
+        raise ToolError(f"not a valid {what}: {value!r}")
     return value
 
 
@@ -107,7 +111,7 @@ def job_queue(user: str = "", state: str = "") -> str:
         args += ["-u", _check(user, _NAME, "user")]
     if state:
         if state.lower() not in _STATES:
-            raise ValueError(f"state must be one of {sorted(_STATES)}")
+            raise ToolError(f"state must be one of {sorted(_STATES)}")
         args += ["-t", state.upper()]
     return _slurm(*args)
 
@@ -128,7 +132,7 @@ def job_history(days: int | None = None, user: str = "",
     end, nodes and allocated resources. days is how far back, 1 to 31;
     by default 1, or all of history when job_id is given."""
     if days is not None and not 1 <= days <= 31:
-        raise ValueError("days must be between 1 and 31")
+        raise ToolError("days must be between 1 and 31")
     # Slurm 19.05 has no now-N syntax; give the start date instead.
     if days is not None or not job_id:
         start = datetime.date.today() - datetime.timedelta(days=days or 1)

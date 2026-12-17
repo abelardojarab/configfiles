@@ -17,6 +17,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
+    ToolError)
 from starlette import testclient
 
 import server
@@ -81,9 +83,9 @@ class MailTest(unittest.TestCase):
         )
         for to, subject, reply in cases:
             with (self.subTest(to=to, subject=subject, reply=reply),
-                  self.assertRaises(ValueError)):
+                  self.assertRaises(ToolError)):
                 server.send_mail(to, subject, "body", in_reply_to=reply)
-        with self.assertRaisesRegex(ValueError, "cc"):
+        with self.assertRaisesRegex(ToolError, "cc"):
             server.send_mail(["bo@example.com"], "hi", "body", cc=["nope"])
         self.assertFalse([argv for argv, _ in self.calls
                           if argv[0] != "notmuch"])
@@ -108,7 +110,7 @@ class MailTest(unittest.TestCase):
 
     def test_send_raises_when_sendmail_fails(self):
         self.outputs["/usr/sbin/sendmail"] = (75, "")
-        with self.assertRaisesRegex(ValueError, "exit 75"):
+        with self.assertRaisesRegex(ToolError, "exit 75"):
             server.send_mail(["bo@example.com"], "hi", "body")
 
     # The draft lands in Drafts/cur marked draft and seen; nothing is sent.
@@ -128,24 +130,24 @@ class MailTest(unittest.TestCase):
                           if argv[0] != "notmuch"])
 
     def test_draft_without_a_drafts_folder_raises(self):
-        with self.assertRaisesRegex(ValueError, "no drafts folder"):
+        with self.assertRaisesRegex(ToolError, "no drafts folder"):
             server.draft_mail(["bo@example.com"], "plan", "Draft.")
 
     def test_unset_notmuch_config_raises(self):
         with mock.patch.object(server, "_run", return_value="\n"), \
-                self.assertRaisesRegex(ValueError, "user.name is not set"):
+                self.assertRaisesRegex(ToolError, "user.name is not set"):
             server._config("user.name")
 
     # A command that says nothing on stderr reports its stdout.
     def test_failure_without_stderr_reports_stdout(self):
         self.outputs["notmuch"] = (1, "bad query", "")
-        with self.assertRaisesRegex(ValueError, "exit 1\\): bad query"):
+        with self.assertRaisesRegex(ToolError, "exit 1\\): bad query"):
             server.search_mail("x")
 
     def test_search_checks_input_and_formats_threads(self):
         for query, limit in (("", 5), ("x", 0), ("x", 101)):
             with self.subTest(query=query, limit=limit), \
-                    self.assertRaises(ValueError):
+                    self.assertRaises(ToolError):
                 server.search_mail(query, limit)
         self.assertEqual(self.calls, [])
         self.outputs["notmuch"] = (0, json.dumps([{
@@ -166,8 +168,13 @@ class MailTest(unittest.TestCase):
 
     def test_search_raises_when_notmuch_rejects_the_query(self):
         self.outputs["notmuch"] = (1, "")
-        with self.assertRaisesRegex(ValueError, "notmuch failed"):
+        with self.assertRaisesRegex(ToolError, "notmuch failed"):
             server.search_mail("date:bogus..")
+
+    def test_search_raises_when_notmuch_times_out(self):
+        self.outputs["notmuch"] = subprocess.TimeoutExpired("notmuch", 1)
+        with self.assertRaisesRegex(ToolError, "notmuch took over 120s"):
+            server.search_mail("x")
 
     # Replies follow their parent; HTML is used only without plain text.
     def test_read_thread_shows_messages_in_reply_order(self):
@@ -215,9 +222,9 @@ class MailTest(unittest.TestCase):
             self.assertTrue(
                 server.read_thread("00ab").endswith("\n... (thread cut)"))
         self.outputs["notmuch"] = (0, "[]")
-        with self.assertRaisesRegex(ValueError, "no thread"):
+        with self.assertRaisesRegex(ToolError, "no thread"):
             server.read_thread("00ab")
-        with self.assertRaisesRegex(ValueError, "not a thread id"):
+        with self.assertRaisesRegex(ToolError, "not a thread id"):
             server.read_thread("thread:00ab or tag:x")
 
     def test_fetch_reports_unread_count_timeout_and_failure(self):
@@ -236,11 +243,11 @@ class MailTest(unittest.TestCase):
             (self.maildir / ".cache").mkdir()
             (self.maildir / ".cache" / "mail-sync.log").write_text(
                 "old\nApplication-specific password required\n")
-            with self.assertRaisesRegex(ValueError,
+            with self.assertRaisesRegex(ToolError,
                                         "exit 1(.|\n)*password required"):
                 server.fetch_mail()
             (self.maildir / ".cache" / "mail-sync.log").unlink()
-            with self.assertRaisesRegex(ValueError, "boom$"):
+            with self.assertRaisesRegex(ToolError, "boom$"):
                 server.fetch_mail()
 
     def test_fetch_does_not_wait_for_a_sync_already_running(self):

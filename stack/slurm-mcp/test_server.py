@@ -10,6 +10,9 @@ import subprocess
 import unittest
 from unittest import mock
 
+from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
+    ToolError)
+
 import server
 
 
@@ -82,7 +85,7 @@ class ToolTest(unittest.TestCase):
             lambda: server.job_history(job_id="1,2"),
         )
         for call in calls:
-            with self.assertRaises(ValueError):
+            with self.assertRaises(ToolError):
                 call()
         self.slurm_run.assert_not_called()
 
@@ -102,7 +105,7 @@ class RunTest(unittest.TestCase):
         done = subprocess.CompletedProcess([], 1, stdout="",
                                            stderr="Invalid job id\n")
         with mock.patch.object(server.subprocess, "run", return_value=done), \
-                self.assertRaisesRegex(ValueError, "Invalid job id"):
+                self.assertRaisesRegex(ToolError, "Invalid job id"):
             server.job_details("99")
 
     def test_error_with_exit_zero_is_reported(self):
@@ -110,7 +113,7 @@ class RunTest(unittest.TestCase):
             [], 0, stdout="JOBID|PARTITION\n",
             stderr="squeue: error: Invalid user: nobody2\n")
         with mock.patch.object(server.subprocess, "run", return_value=done), \
-                self.assertRaisesRegex(ValueError, "Invalid user"):
+                self.assertRaisesRegex(ToolError, "Invalid user"):
             server.job_queue(user="nobody2")
 
     def test_empty_output_says_so(self):
@@ -122,14 +125,14 @@ class RunTest(unittest.TestCase):
         with mock.patch.object(server.subprocess, "run",
                                side_effect=subprocess.TimeoutExpired(
                                    "sinfo", 30)), \
-                self.assertRaisesRegex(ValueError, "took over"):
+                self.assertRaisesRegex(ToolError, "took over"):
             server.cluster_status()
 
     def test_long_error_is_cut(self):
         done = subprocess.CompletedProcess([], 1, stdout="",
                                            stderr="e" * 5000)
         with mock.patch.object(server.subprocess, "run", return_value=done), \
-                self.assertRaises(ValueError) as caught:
+                self.assertRaises(ToolError) as caught:
             server.cluster_status()
         self.assertLess(len(str(caught.exception)), 2100)
 

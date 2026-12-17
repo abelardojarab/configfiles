@@ -41,6 +41,10 @@ import uvicorn
 # The host's pylint lacks mcp; uv installs it for this script.
 from mcp.server.mcpserver import MCPServer  # pylint: disable=import-error
 from mcp.types import ToolAnnotations  # pylint: disable=import-error
+# A ToolError's message reaches the caller; any other exception shows
+# only "Error executing tool <name>".
+from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
+    ToolError)
 
 _SYNC_UNIT = "mail-sync.service"
 _SYNC_WAIT = 600
@@ -65,26 +69,33 @@ mcp = MCPServer(
 )
 
 
+class _TimedOut(ToolError):
+    """A command ran past its timeout; fetch_mail's sync may go on."""
+
+
 def _run(argv, stdin=None, timeout=120):
     """Run argv; return its stdout.
 
-    Raises ValueError with its stderr when it exits non-zero, and
-    subprocess.TimeoutExpired when it runs past timeout seconds.
+    Raises ToolError with its stderr when it exits non-zero, and
+    _TimedOut, also a ToolError, when it runs past timeout seconds.
     """
-    done = subprocess.run(argv, input=stdin, capture_output=True,
-                          text=True, errors="replace", timeout=timeout,
-                          check=False)
+    try:
+        done = subprocess.run(argv, input=stdin, capture_output=True,
+                              text=True, errors="replace", timeout=timeout,
+                              check=False)
+    except subprocess.TimeoutExpired:
+        raise _TimedOut(f"{argv[0]} took over {timeout}s") from None
     if done.returncode != 0:
-        raise ValueError(f"{argv[0]} failed (exit {done.returncode}): "
-                         f"{done.stderr.strip() or done.stdout.strip()}")
+        raise ToolError(f"{argv[0]} failed (exit {done.returncode}): "
+                        f"{done.stderr.strip() or done.stdout.strip()}")
     return done.stdout
 
 
 def _config(key):
-    """Return a notmuch config value; raises ValueError when unset."""
+    """Return a notmuch config value; raises ToolError when unset."""
     value = _run(["notmuch", "config", "get", key]).strip()
     if not value:
-        raise ValueError(f"notmuch config {key} is not set")
+        raise ToolError(f"notmuch config {key} is not set")
     return value
 
 
@@ -182,7 +193,7 @@ def _format(message):
 def _addresses(values, field):
     """Return values joined for a header.
 
-    Raises ValueError unless each value is one address with text on
+    Raises ToolError unless each value is one address with text on
     both sides of its @.
     """
     for value in values:
@@ -190,38 +201,41 @@ def _addresses(values, field):
         # its @ ("user@"), and no pair at all for "" on some Pythons.
         parsed = email.utils.getaddresses([value])
         if len(parsed) != 1:
-            raise ValueError(f"{field}: {value!r} is not one email address")
+            raise ToolError(f"{field}: {value!r} is not one email address")
         local, at, _ = parsed[0][1].partition("@")
         if not (local and at):
-            raise ValueError(f"{field}: {value!r} is not one email address")
+            raise ToolError(f"{field}: {value!r} is not one email address")
     return ", ".join(values)
 
 
 def _compose(to, subject, body, cc, in_reply_to):
     """Return a new message from the notmuch user to to.
 
-    Raises ValueError for no recipient, a bad address, an empty
+    Raises ToolError for no recipient, a bad address, an empty
     subject, a malformed in_reply_to or a header holding a line break.
     """
     if not to:
-        raise ValueError("to needs at least one address")
+        raise ToolError("to needs at least one address")
     if not subject.strip():
-        raise ValueError("subject must not be empty")
+        raise ToolError("subject must not be empty")
     message = email.message.EmailMessage(policy=email.policy.default)
     sender = _config("user.primary_email")
     message["From"] = email.utils.formataddr(
         (_config("user.name"), sender))
-    message["To"] = _addresses(to, "to")
-    if cc:
-        message["Cc"] = _addresses(cc, "cc")
-    message["Subject"] = subject
+    try:
+        message["To"] = _addresses(to, "to")
+        if cc:
+            message["Cc"] = _addresses(cc, "cc")
+        message["Subject"] = subject
+    except ValueError as error:  # the email policy's, for a line break
+        raise ToolError(str(error)) from None
     message["Date"] = email.utils.formatdate(localtime=True)
     message["Message-ID"] = email.utils.make_msgid(
         domain=sender.rpartition("@")[2])
     if in_reply_to:
         if not _MESSAGE_ID.fullmatch(in_reply_to):
-            raise ValueError(f"in_reply_to {in_reply_to!r} is not a "
-                             "Message-ID as read_thread shows it")
+            raise ToolError(f"in_reply_to {in_reply_to!r} is not a "
+                            "Message-ID as read_thread shows it")
         message["In-Reply-To"] = f"<{in_reply_to}>"
         message["References"] = f"<{in_reply_to}>"
     message.set_content(body)
@@ -239,7 +253,7 @@ def fetch_mail() -> str:
 
     Waits up to _SYNC_WAIT seconds; past that the sync keeps running
     in the background and this says so. A sync already running (the
-    timer's, or an earlier call's) is not waited for. Raises ValueError
+    timer's, or an earlier call's) is not waited for. Raises ToolError
     when the sync fails, with the end of its log.
     """
     # systemctl start would block until that sync ends, which after a
@@ -252,15 +266,15 @@ def fetch_mail() -> str:
     try:
         _run(["systemctl", "--user", "start", _SYNC_UNIT],
              timeout=_SYNC_WAIT)
-    except subprocess.TimeoutExpired:
+    except _TimedOut:
         return (f"Still syncing after {_SYNC_WAIT}s (the first sync "
                 "downloads the whole archive); it goes on in the "
                 "background. Search sees what is indexed so far.")
-    except ValueError as error:
+    except ToolError as error:
         log = pathlib.Path.home() / ".cache" / "mail-sync.log"
         tail = (log.read_text(errors="replace").splitlines()[-5:]
                 if log.exists() else [])
-        raise ValueError("\n".join([str(error), *tail])) from None
+        raise ToolError("\n".join([str(error), *tail])) from None
     unread = _run(["notmuch", "count", "--",
                    "folder:INBOX and tag:unread"]).strip()
     return f"Synced. Unread in the inbox: {unread}."
@@ -271,13 +285,13 @@ def search_mail(query: str, limit: int = 20) -> str:
     """Return threads matching a notmuch query, newest first.
 
     One line per thread: thread id, date, matched/total messages,
-    authors, subject and tags. Raises ValueError for an empty query,
+    authors, subject and tags. Raises ToolError for an empty query,
     a limit outside 1.._MAX_RESULTS or a query notmuch rejects.
     """
     if not query.strip():
-        raise ValueError("query must not be empty")
+        raise ToolError("query must not be empty")
     if not 1 <= limit <= _MAX_RESULTS:
-        raise ValueError(f"limit must be 1 to {_MAX_RESULTS}")
+        raise ToolError(f"limit must be 1 to {_MAX_RESULTS}")
     threads = json.loads(_run(
         ["notmuch", "search", "--format=json", f"--limit={limit}",
          "--sort=newest-first", "--", query]))
@@ -296,16 +310,16 @@ def read_thread(thread_id: str) -> str:
 
     thread_id is the id search_mail prints. Bodies over _MAX_BODY
     characters, and threads over _MAX_THREAD, are cut and marked.
-    Raises ValueError for a malformed or unknown thread id.
+    Raises ToolError for a malformed or unknown thread id.
     """
     if not _THREAD_ID.fullmatch(thread_id):
-        raise ValueError(f"{thread_id!r} is not a thread id from "
-                         "search_mail")
+        raise ToolError(f"{thread_id!r} is not a thread id from "
+                        "search_mail")
     threads = json.loads(_run(
         ["notmuch", "show", "--format=json", "--entire-thread=true",
          "--include-html", "--", f"thread:{thread_id}"]))
     if not threads:
-        raise ValueError(f"no thread {thread_id}")
+        raise ToolError(f"no thread {thread_id}")
     text = "\n\n----\n\n".join(
         _format(message) for message in _messages(threads[0]))
     if len(text) > _MAX_THREAD:
@@ -322,13 +336,13 @@ def draft_mail(to: list[str], subject: str, body: str,
     """Save a plain-text draft to Gmail's Drafts; return its Message-ID.
 
     in_reply_to is a Message-ID from read_thread, to thread a reply.
-    The draft reaches Gmail at the next sync. Raises ValueError as
+    The draft reaches Gmail at the next sync. Raises ToolError as
     _compose does, or when the Drafts folder is missing.
     """
     message = _compose(to, subject, body, cc, in_reply_to)
     drafts = pathlib.Path(_config("database.path")) / _DRAFTS
     if not drafts.is_dir():
-        raise ValueError(f"no drafts folder at {drafts}; run fetch_mail")
+        raise ToolError(f"no drafts folder at {drafts}; run fetch_mail")
     entry = mailbox.MaildirMessage(message)
     entry.set_subdir("cur")
     entry.set_flags("DS")
@@ -347,7 +361,7 @@ def send_mail(to: list[str], subject: str, body: str,
     """Send a plain-text message now; return its Message-ID.
 
     in_reply_to is a Message-ID from read_thread, to thread a reply.
-    Raises ValueError as _compose does, or when sendmail fails.
+    Raises ToolError as _compose does, or when sendmail fails.
     """
     message = _compose(to, subject, body, cc, in_reply_to)
     _run(_SENDMAIL, stdin=message.as_string())

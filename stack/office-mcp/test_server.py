@@ -5,6 +5,9 @@ Run inside the image, which has its dependencies (from stack/):
       python -m unittest test_server
 """
 
+# The tests check the module's private helpers directly.
+# pylint: disable=protected-access
+
 import email.parser
 import email.policy
 import io
@@ -15,6 +18,9 @@ import urllib.error
 import zipfile
 from pathlib import Path
 from unittest import mock
+
+from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
+    ToolError)
 
 import server
 
@@ -82,14 +88,14 @@ class FileTest(unittest.TestCase):
         env.parent.mkdir(parents=True)
         env.write_text("SECRET=1")
         for bad in (str(env), "/etc/passwd", str(self.out / ".." / "x")):
-            with self.assertRaises(ValueError):
+            with self.assertRaises(ToolError):
                 server.share_file(bad)
         self.share.assert_not_called()
 
     def test_document_may_not_embed_other_files(self):
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ToolError):
             server.make_document("![x](/etc/hostname)", "html")
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ToolError):
             server.make_document("![x][r]\n\n[r]: /proc/self/environ",
                                  "docx")
 
@@ -174,10 +180,49 @@ class FileTest(unittest.TestCase):
         self.out.mkdir()
         image = self.out / "w.webp"
         image.write_bytes(b"RIFF\0\0\0\0WEBPVP8 ")
-        with self.assertRaisesRegex(ValueError, "cannot hold a WebP"):
+        with self.assertRaisesRegex(ToolError, "cannot hold a WebP"):
             server.make_document(f"![w]({image})", "pdf")
         self.assertEqual(self.jobs, [])
         _saved(server.make_document(f"![w]({image})", "html"))
+
+    def test_document_refuses_an_image_of_another_format(self):
+        self.out.mkdir()
+        image = self.out / "g.gif"
+        image.write_bytes(b"GIF89a")
+        with self.assertRaisesRegex(ToolError, "not an image"):
+            server.make_document(f"![g]({image})", "html")
+
+    def test_pandoc_failure_carries_its_message(self):
+        failed = server.subprocess.CalledProcessError(
+            1, ["pandoc"], stderr=b"bad table")
+        with mock.patch.object(server.subprocess, "run", side_effect=failed):
+            with self.assertRaisesRegex(ToolError, "pandoc failed: bad table"):
+                server._run_pandoc(["-t", "json"], b"")
+
+    def test_pandoc_timeout_is_reported(self):
+        slow = server.subprocess.TimeoutExpired(["pandoc"], 1)
+        with mock.patch.object(server.subprocess, "run", side_effect=slow):
+            with self.assertRaisesRegex(
+                    ToolError, f"pandoc took over {server._PANDOC_TIMEOUT}s"):
+                server._run_pandoc(["-t", "json"], b"")
+
+    def test_image_gen_refusal_carries_its_message(self):
+        refused = urllib.error.HTTPError("u", 400, "Bad Request", {},
+                                         io.BytesIO(b"prompt refused"))
+        with mock.patch.object(server.urllib.request, "urlopen",
+                               side_effect=refused):
+            with self.assertRaisesRegex(ToolError,
+                                        "image-gen 400: prompt refused"):
+                server._image_request("generations", b"{}",
+                                      "application/json")
+
+    def test_image_gen_timeout_is_reported(self):
+        with mock.patch.object(server.urllib.request, "urlopen",
+                               side_effect=TimeoutError("timed out")):
+            with self.assertRaisesRegex(ToolError,
+                                        "image-gen unreachable or timed out"):
+                server._image_request("generations", b"{}",
+                                      "application/json")
 
     def test_missing_characters_are_reported(self):
         self._fake_render = lambda job, files=None: (
@@ -191,7 +236,7 @@ class FileTest(unittest.TestCase):
         (self.out / "x").mkdir(parents=True)
         (self.out / "a.png").write_bytes(_PNG)
         (self.out / "x" / "a.png").write_bytes(_PNG)
-        with self.assertRaisesRegex(ValueError, "two input files"):
+        with self.assertRaisesRegex(ToolError, "two input files"):
             server.render_latex("x", input_files=[
                 str(self.out / "a.png"), str(self.out / "x" / "a.png")])
 
@@ -203,7 +248,7 @@ class FileTest(unittest.TestCase):
                                                input_files=[str(secret)]),
                  lambda: server.convert_document(str(secret), "pdf"))
         for call in calls:
-            with self.assertRaises(ValueError):
+            with self.assertRaises(ToolError):
                 call()
         self.assertEqual(self.jobs, [])
 
@@ -238,7 +283,7 @@ class FileTest(unittest.TestCase):
     def test_gnuplot_data_and_a_data_dat_input_clash(self):
         self.out.mkdir()
         (self.out / "data.dat").write_bytes(b"1 1\n")
-        with self.assertRaisesRegex(ValueError, "not both"):
+        with self.assertRaisesRegex(ToolError, "not both"):
             server.render_gnuplot("plot 'data.dat'", data="1 2\n",
                                   input_files=[str(self.out / "data.dat")])
 
@@ -272,7 +317,7 @@ class FileTest(unittest.TestCase):
     def test_edit_image_refuses_a_non_image(self):
         text = self.root / "notes.txt"
         text.write_text("hello")
-        with self.assertRaisesRegex(ValueError, "not a PNG"):
+        with self.assertRaisesRegex(ToolError, "not a PNG"):
             server.edit_image(str(text), "make it green")
 
     def test_list_after_text_line_is_a_list(self):
@@ -302,7 +347,7 @@ class RenderClientTest(unittest.TestCase):
                                      {}, io.BytesIO(body))
         with mock.patch.object(server.urllib.request, "urlopen",
                                side_effect=err), \
-                self.assertRaisesRegex(ValueError,
+                self.assertRaisesRegex(ToolError,
                                        "(?s)latexmk failed.*Undefined"):
             server._render({"job": "latex", "to": "pdf", "source": "x"})
 
@@ -317,7 +362,7 @@ class RenderClientTest(unittest.TestCase):
             with self.subTest(reason=reason), \
                     mock.patch.object(server.urllib.request, "urlopen",
                                       side_effect=err), \
-                    self.assertRaisesRegex(ValueError,
+                    self.assertRaisesRegex(ToolError,
                                            "office-render.*" + reason):
                 server._render({"job": "latex", "to": "pdf", "source": "x"})
 
