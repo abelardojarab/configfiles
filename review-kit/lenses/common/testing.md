@@ -74,6 +74,18 @@ reviewer asks to shrink.
   change into its own change or justify it in the description.
 - Helper behavior is tested next to the helper, never in a §B guard that
   calls it.
+- A test against a fake binary or a recorded output tests the wrapper, not the
+  program. Keep it, and add one real run before pushing: the program's own
+  version decides its flags, its output format and what it rejects
+  (`measurement.md` §1).
+- No test hooks in production code. An environment variable, a flag or a
+  branch that exists so a test can reach a path is production surface nobody
+  else uses, and it can be set in production. Patch the module's constant,
+  inject the dependency, or give the test its own entry point instead.
+- A test deleted without a covering replacement is a weaker suite, whatever
+  the message says. When a change removes a test file or test function, name
+  the test that now covers the same behavior, or say in the description why
+  the behavior no longer exists.
 
 ## B. Production-config conformance guards
 
