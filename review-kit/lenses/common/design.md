@@ -102,6 +102,22 @@ What a reviewer checks in the design of production code: what to expose, which b
   every demand or capacity comparison against it: read the value captured
   at the start of the run, or recompute it over the entities that held
   before the pass.
+- Text a change builds for another program is escaped where it is built.
+  - An argument list is not a string. A value that reaches a command line (a
+    path, a label, a name someone else chose) is separated from the flags
+    with `--`, or passed through an API that cannot confuse the two. A
+    relative path beginning with `-` is read as an option by every
+    `getopt`-style program, so an ordinary readable file silently becomes a
+    flag.
+  - A generated record escapes its own delimiter. Where a change emits CSV,
+    TSV, JSON lines or any delimited format, every field that can contain the
+    delimiter or the quote character is escaped where it is written,
+    including the fields nobody expects to carry one. An unescaped quote does
+    not corrupt its own cell: it reframes the rest of the row, so the reader
+    accepts forged records. Escape every string field the same way, or use a
+    writer that does.
+  - Check both on the fields that come from the system being measured or from
+    user input, not only on the ones the tests supply.
 - Enforce a caller's or a command line's precondition in code, not only in
   a docstring. When you find yourself writing "callers must not also pass X
   in Y" or "do not list X in both `--a` and `--b`" to prevent a bug, reject
