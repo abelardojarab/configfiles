@@ -1,0 +1,13 @@
+[Unit]
+Description=Update the ~/.gtags index every night
+
+[Timer]
+# At night, so the run's disk reads stay out of working hours, and
+# lookups in the index are at most a day behind the source trees.
+OnCalendar=*-*-* 03:30
+# A night the host was down is caught up at the next boot.
+Persistent=true
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target

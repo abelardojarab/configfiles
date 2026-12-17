@@ -1,0 +1,40 @@
+[Unit]
+Description=Update the ~/.gtags GNU Global index of the linked source trees
+Documentation=file:%h/workspace/configfiles/dotfiles/.bashrc.gtags
+
+[Service]
+Type=oneshot
+# The incremental update gupdate in dotfiles/.bashrc.gtags runs. ~/.gtags
+# holds links to the source trees and one index over them; gtags -i
+# re-parses only the files that changed since the last run, and adds the
+# trees of links added since.
+Environment=GTAGSLABEL=ctags
+WorkingDirectory=%h/.gtags
+# The shell helpers (gti, ggrep, ...) and any service reading the index
+# can query it at any hour, and an update can run for hours, so this
+# updates a copy in ~/.cache (same filesystem) and renames the three
+# files back when it succeeds. Each file is swapped whole; only in
+# the instant between the renames can a reader see old and new files
+# together. A failed update leaves the live index as it was. gupdate and
+# gregenerate, run by hand, still write the live index directly.
+ExecStartPre=/bin/mkdir -p %h/.cache/gtags-staging
+# gtags -i re-parses a file only if it is newer than GTAGS, so the copy
+# keeps the index's times; a copy dated now would skip every file
+# edited since the last run.
+ExecStartPre=/bin/cp --preserve=timestamps GTAGS GRTAGS GPATH \
+    %h/.cache/gtags-staging/
+ExecStart=/usr/bin/gtags -i %h/.cache/gtags-staging
+ExecStartPost=/bin/mv %h/.cache/gtags-staging/GPATH \
+    %h/.cache/gtags-staging/GTAGS %h/.cache/gtags-staging/GRTAGS %h/.gtags/
+# After a failure, drop the 7.5 GB copy; after success it is gone.
+ExecStopPost=/bin/rm -f %h/.cache/gtags-staging/GPATH \
+    %h/.cache/gtags-staging/GTAGS %h/.cache/gtags-staging/GRTAGS
+# Low priority: it reads tens of GB through the links and must not slow
+# the interactive work or the GPU jobs on this host.
+Nice=19
+IOSchedulingClass=idle
+# This host keeps no user journal, so keep the output in a file.
+StandardOutput=append:%h/.cache/gtags-update.log
+StandardError=inherit
+# A first pass over a newly linked tree can take an hour or more.
+TimeoutStartSec=6h
