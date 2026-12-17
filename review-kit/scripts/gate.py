@@ -466,7 +466,15 @@ def run_gate(base_arg):
                         % (short, " | ".join(open_flags),
                            kit.MIN_REASON_CHARS, path))
 
-            diff = kit.commit_diff(commit)
+            # Third-party and generated files are out of the size limits
+            # too: a re-vendor is one decision, not thousands of lines a
+            # reviewer reads, and counting them would force a `Size:` line
+            # on every dependency bump.
+            diff, vendored_files = kit.split_vendored(kit.commit_diff(commit))
+            if vendored_files:
+                print("%s: %d third-party or generated file(s) not counted or "
+                      "reviewed: %s" % (short, len(vendored_files),
+                                        ", ".join(vendored_files[:3])))
             size = kit.changed_line_count(diff)
             if (max_lines > 0 and size > max_lines
                     and not kit.MOVE_ONLY.search(kit.subject(msg))):

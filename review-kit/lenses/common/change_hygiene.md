@@ -57,6 +57,13 @@ The step order around pushing is in `lenses/common/gates.md`; the gate itself is
 - Stack shape comes first (`stack_shape.md`): each change is a final state that
   no later change of the stack undoes.
 
+- A change that vendors or regenerates code keeps it apart from the change
+  that uses it. The kit does not sweep, review or count third-party and
+  generated files (`reviewkit.vendorPaths`), so mixing them into a commit
+  hides that commit's own lines from the review. Describe the vendored half
+  by what a reader cannot see in the diff: the upstream version, what moved
+  between it and the last one, and why now.
+
 ## 2. Truthful comments and descriptions
 
 - Before sending for review and before every "Done" reply, re-read every

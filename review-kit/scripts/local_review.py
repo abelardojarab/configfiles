@@ -208,7 +208,13 @@ def review(commit, ctx):
         # Hand-written or truncated: review for real.
         os.remove(path)
     msg = kit.message(commit)
-    diff = kit.commit_diff(commit)
+    diff, vendored = kit.split_vendored(kit.commit_diff(commit))
+    if vendored:
+        print("  (%d third-party or generated file(s) left out of the review: "
+              "%s)" % (len(vendored), ", ".join(vendored[:3])
+                       + (" and more" if len(vendored) > 3 else "")))
+    if not diff.strip():
+        return "nothing to review: every file is third-party or generated"
     touched = [new or old for old, new, _ in kit.sections(diff)
                if new or old]
     lenses = lenses_text(ctx["home"], kit.lenses_for(touched))

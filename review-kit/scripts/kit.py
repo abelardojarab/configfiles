@@ -13,6 +13,7 @@ Exit codes:
   0  settings printed
   2  not inside a git work tree, or a setting is invalid
 """
+import fnmatch
 import functools
 import hashlib
 import os
@@ -85,7 +86,24 @@ DEFAULTS = {
     "reviewCmd": "",
     "verifyCmd": "",
     "stateDir": "",
+    "vendorPaths": "",
+    "reviewVendored": "false",
 }
+
+# Directory names that hold code the repository did not write, matched at any
+# depth. Reviewing them wastes the reviewer on an upstream project's style and
+# buries the change's own lines; a re-vendor is read as a whole, by its version
+# bump, not line by line.
+VENDOR_DIRS = frozenset((
+    "third_party", "thirdparty", "3rdparty", "3rd_party", "vendor", "vendored",
+    "external", "externals", "node_modules", "bower_components",
+    "site-packages", "Godeps", "Pods", "Carthage", ".venv", "venv",
+))
+# Files that are machine-produced copies of code elsewhere. Lock files are
+# deliberately absent: a dependency bump is exactly the kind of change a
+# reviewer should see.
+VENDOR_FILE_GLOBS = ("*.min.js", "*.min.css", "*.min.mjs", "*-bundle.js",
+                     "*.bundle.js")
 
 # A commit that only relocates existing code or regenerates golden files is
 # large by nature, and later commits are expected to edit what it moved.
@@ -315,6 +333,82 @@ def worktree_text(path):
             return handle.read()
     except OSError:
         return None
+
+
+def _vendor_globs():
+    """The configured extra globs, which add to the built-in defaults."""
+    raw = config("vendorPaths")
+    return [glob.strip() for glob in re.split(r"[,\n]", raw)
+            if glob.strip()]
+
+
+def _attributed_vendored(paths):
+    """The subset of `paths` the repository itself marks as not its own.
+
+    `.gitattributes` is the portable way a repository says this: GitHub reads
+    `linguist-vendored` and `linguist-generated` for the same purpose, so a
+    repository that already marks its vendored trees needs no kit setting.
+    """
+    if not paths:
+        return set()
+    marked = set()
+    for attr in ("linguist-vendored", "linguist-generated"):
+        code, out, _ = run_git(["check-attr", "--stdin", "-z", attr],
+                               input_text="\0".join(paths) + "\0")
+        if code != 0:
+            continue
+        fields = out.split("\0")
+        # Triples of path, attribute, value.
+        for i in range(0, len(fields) - 2, 3):
+            if fields[i + 2] == "set":
+                marked.add(fields[i])
+    return marked
+
+
+def vendored(paths):
+    """The subset of `paths` that is third-party or generated code.
+
+    Empty when `reviewkit.reviewVendored` is true, so a repository that wants
+    every line reviewed keeps that.
+    """
+    paths = [path for path in paths if path]
+    if not paths or config("reviewVendored").strip().lower() == "true":
+        return set()
+    globs = _vendor_globs()
+    out = set()
+    for path in paths:
+        parts = path.split("/")
+        if set(parts[:-1]) & VENDOR_DIRS:
+            out.add(path)
+        elif any(fnmatch.fnmatch(parts[-1], pattern)
+                 for pattern in VENDOR_FILE_GLOBS):
+            out.add(path)
+        elif any(fnmatch.fnmatch(path, pattern)
+                 or fnmatch.fnmatch(parts[-1], pattern) for pattern in globs):
+            out.add(path)
+    rest = [path for path in paths if path not in out]
+    return out | _attributed_vendored(rest)
+
+
+def split_vendored(diff):
+    """(the diff without its third-party files, those paths sorted).
+
+    Splitting the diff rather than the file list keeps every consumer
+    consistent: what a reviewer reads, what the sweep scans and what the size
+    limits count are then the same lines.
+    """
+    paths = [new or old for old, new, _ in sections(diff)]
+    skip = vendored(paths)
+    if not skip:
+        return diff, []
+    kept, keeping = [], True
+    for line in diff.splitlines(keepends=True):
+        if line.startswith("diff --git "):
+            names = re.findall(r' [ab]/(.+?)(?= [ab]/|$)', line.rstrip("\n"))
+            keeping = not any(unquote_path(name) in skip for name in names)
+        if keeping:
+            kept.append(line)
+    return "".join(kept), sorted(skip)
 
 
 def changed_files(old, new):

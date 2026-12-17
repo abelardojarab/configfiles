@@ -64,6 +64,12 @@ git config --global reviewkit.home "$REVIEWKIT_HOME"
 A gate pass covers the exact commit IDs recorded together. Run the gate again
 after a rebase or amend that changes a commit ID.
 
+Third-party and generated files are left out of all of it: the sweep, the AI
+review and the size limits. The kit prints what it left out each time, so a
+commit is never quietly unreviewed, and a re-vendor is read as one decision
+(which version, and why) rather than as thousands of lines. See
+`reviewkit.vendorPaths` and `reviewkit.reviewVendored` below.
+
 The push check covers the commits that no remote has yet, so history fetched
 from one remote can be pushed to another (a fork) without a pass. Before a
 repository's first push or fetch there is no mainline to measure a stack
@@ -106,6 +112,8 @@ environment variable `REVIEWKIT_<KEY>` in upper snake case overrides a key
 | `reviewkit.knownNames` | none | Comma-separated names the truth audit must not flag as stale: product names, services, config keys that no code defines |
 | `reviewkit.lenses` | `auto` | Language lenses the AI review loads next to `common`: a comma-separated list of `c`, `cpp`, `cuda`, `go`, `kernel`, `protobuf`, `python`, `typescript`, or `auto` to pick them from the files each commit touches (`.cu` takes `cpp` and `cuda`; C files in a tree with `Kconfig` and `MAINTAINERS` at the root take `c` and `kernel`) |
 | `reviewkit.impactPaths` | config, deploy and monitoring file patterns (`*.yaml`, `*.tf`, `Dockerfile`, `*alert*`, `*dashboard*`, ...) | Comma-separated globs, matched case-sensitively against each file name. When a commit adds, changes or deletes a matching file and its message has no `<summary>Production impact</summary>` block, the gate warns without blocking; empty turns the warning off |
+| `reviewkit.vendorPaths` | none | Comma-separated globs naming more third-party or generated files, added to the built-in directory names (`third_party`, `vendor`, `node_modules`, `external`, ... at any depth) and bundle patterns (`*.min.js`). A glob matches the whole path or the file name. Files the repository marks `linguist-vendored` or `linguist-generated` in `.gitattributes` count without any setting |
+| `reviewkit.reviewVendored` | false | Review and sweep third-party and generated files like any other, for a repository that owns what it vendors |
 | `reviewkit.lintCmd` | none | Linter to run on touched files; may be set several times |
 | `reviewkit.tidyCmd` | none | Analyzer whose findings count only on added lines; may be set several times |
 | `reviewkit.defaultLinters` | true | Lint touched Python files with ruff (or pylint, without its convention and refactoring messages) and touched shell files with shellcheck, counting findings only on added lines, when the tool is installed and no `lintCmd` or `tidyCmd` names that file type; false turns this off |

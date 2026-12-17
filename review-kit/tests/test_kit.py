@@ -1377,6 +1377,19 @@ class StackAuditTest(KitTestCase):
         self.assertExit(self.audit(""), 2)
 
 
+def section_items(stdout, title_part):
+    """The lines under the `== <title>` section whose title contains
+    `title_part`, so an assertion cannot pass on the path appearing anywhere
+    else in the output."""
+    items, inside = [], False
+    for line in stdout.splitlines():
+        if line.startswith("== "):
+            inside = title_part in line
+        elif inside and line.strip():
+            items.append(line.strip())
+    return sorted(items)
+
+
 class SweepTest(KitTestCase):
 
     def test_clean_and_findings(self):
@@ -1399,6 +1412,66 @@ class SweepTest(KitTestCase):
         self.assertIn("without braces", proc.stdout)
         self.assertIn("<tuple> is included but nothing from it is used",
                       proc.stdout)
+
+    def test_third_party_files_are_not_swept(self):
+        """A vendored tree, a minified bundle and a file the repository marks
+        `linguist-generated` are listed, not swept; the rest still is."""
+        self.feature()
+        bad = ("// Keep this list in sync with the rate table.\n"
+               "int Total(int n) {\n  if (n < 0) return 0;\n  return n;\n}\n")
+        self.repo.commit("Vendor the upstream library\n", {
+            ".gitattributes": "gen/*.cc linguist-generated\n",
+            "third_party/up/lib.cc": bad,
+            "web/app.min.js": "var a=1\n",
+            "gen/pb.cc": bad,
+            "src/order.cc": bad,
+        })
+        proc = self.repo.run("cq_sweep.py", "--strict")
+        self.assertExit(proc, 1)
+        skipped = section_items(proc.stdout, "Not swept, third-party")
+        self.assertEqual(skipped, ["gen/pb.cc", "third_party/up/lib.cc",
+                                   "web/app.min.js"])
+        # Only the repository's own file reaches the checks.
+        braces = section_items(proc.stdout, "without braces")
+        self.assertEqual([item.split(":")[0] for item in braces],
+                         ["src/order.cc"])
+
+    def test_a_vendored_only_change_is_reported_not_called_clean(self):
+        """The sweep says what it skipped rather than printing "clean"."""
+        self.feature()
+        self.repo.commit("Re-vendor upstream\n",
+                         {"vendor/up/a.py": "x = 1\n" * 400})
+        proc = self.repo.run("cq_sweep.py", "--strict")
+        self.assertExit(proc, 0)
+        self.assertIn("vendor/up/a.py", proc.stdout)
+        self.assertNotIn("changed lines", proc.stdout)
+
+    def test_review_vendored_sweeps_everything(self):
+        """The escape hatch turns the skipping off."""
+        self.feature()
+        self.repo.commit("Vendor the upstream library\n", {
+            "third_party/up/lib.cc": "int T(int n) {\n  if (n < 0) return 0;\n"
+                                     "  return n;\n}\n"})
+        proc = self.repo.run("cq_sweep.py", "--strict",
+                             env={"REVIEWKIT_REVIEW_VENDORED": "true"})
+        self.assertExit(proc, 1)
+        self.assertNotIn("Not swept", proc.stdout)
+        self.assertIn("without braces", proc.stdout)
+
+    def test_vendor_paths_setting_adds_patterns(self):
+        """reviewkit.vendorPaths adds to the built-in directory names."""
+        self.feature()
+        self.repo.commit("Add the generated client\n", {
+            "api/client.pb.cc": "int T(int n) {\n  if (n < 0) return 0;\n"
+                                "  return n;\n}\n"})
+        proc = self.repo.run("cq_sweep.py", "--strict")
+        self.assertExit(proc, 1)
+        self.assertIn("without braces", proc.stdout)
+        proc = self.repo.run(
+            "cq_sweep.py", "--strict",
+            env={"REVIEWKIT_VENDOR_PATHS": "*.pb.cc,legacy/**"})
+        self.assertExit(proc, 0)
+        self.assertIn("api/client.pb.cc", proc.stdout)
 
     def test_staged_mode(self):
         self.repo.write("long.py", "x = 1  # " + "y" * 90 + "\n")

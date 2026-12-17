@@ -35,6 +35,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit  # noqa: E402
 
 MAX_PER_SECTION = 20
+VENDOR_TITLE = ("Not swept, third-party or generated (set "
+                "reviewkit.reviewVendored=true to sweep them)")
 SIZE_TITLE = ("Size over reviewkit.maxLines (a soft ceiling: check it is "
               "one problem)")
 LINE_NUMBER_REF = re.compile(r"\b[Ll]ines? \d+|:\d+-\d+\b|;l=\d")
@@ -78,13 +80,20 @@ def _header_included(text, header):
 
 def sweep(diff, read_file, max_lines, max_cols, size_exempt=False):
     """Runs every check. `read_file(path)` returns a file's text at the
-    checked revision, or None. Returns [(section title, [finding])]."""
+    checked revision, or None. Returns [(section title, [finding])].
+
+    Files that are third-party or generated are dropped first and listed in
+    a section of their own, so what went unswept is visible rather than
+    silent.
+    """
     found = []
 
     def section(title, items):
         if items:
             found.append((title, items))
 
+    diff, skipped = kit.split_vendored(diff)
+    section(VENDOR_TITLE, skipped)
     added = kit.added_lines(diff)
     size = kit.changed_line_count(diff)
     if max_lines > 0 and size > max_lines and not size_exempt:
@@ -263,7 +272,10 @@ def main(argv):
         print("cq_sweep: %s" % exc, file=sys.stderr)
         return 2
     print(render(found))
-    blocking = [entry for entry in found if entry[0] != SIZE_TITLE]
+    # The size note is a soft ceiling and the vendored list is a
+    # statement of what was left out; neither is a finding to fix.
+    advisory = (SIZE_TITLE, VENDOR_TITLE)
+    blocking = [entry for entry in found if entry[0] not in advisory]
     return 1 if blocking and args.strict else 0
 
 
