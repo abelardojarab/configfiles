@@ -1541,9 +1541,9 @@ services:
       - ~/containers/villager-bridge/secrets.js:/secrets/secrets.js:ro
       - ~/containers/minecraft-java/world/datapacks/villagerai/data/villagerai/function:/blueprints:ro
 
-  # ViaProxy: protocol translator for the ai-bots only (26.1 client -> 26.2
-  # server). Internal to the docker network, no host port. Official release
-  # jar from github.com/ViaVersion/ViaProxy.
+  # ViaProxy: protocol translator for the ai-bots (26.1 client -> 26.2
+  # server), on the docker network, and for Geyser on 127.0.0.1:25568
+  # (see ports). Official release jar from github.com/ViaVersion/ViaProxy.
   viaproxy:
     image: eclipse-temurin:21-jre
     container_name: viaproxy
