@@ -16,23 +16,26 @@ Environment=GTAGSLABEL=native-pygments
 WorkingDirectory=%h/.gtags
 # The shell helpers (gti, ggrep, ...) and any service reading the index
 # can query it at any hour, and an update can run for hours, so this
-# updates a copy in ~/.cache (same filesystem) and renames the three
-# files back when it succeeds. Each file is swapped whole; only in
+# updates a copy in ~/.gtags/.staging and renames the three files back
+# when it succeeds. The copy sits inside ~/.gtags because ~/.gtags is a
+# bind mount (/etc/fstab): a rename into it from any other mount fails,
+# and mv falls back to a slow copy. gtags skips hidden directories, so
+# the copy is not indexed. Each file is swapped whole; only in
 # the instant between the renames can a reader see old and new files
 # together. A failed update leaves the live index as it was. gupdate and
 # gregenerate, run by hand, still write the live index directly.
-ExecStartPre=/bin/mkdir -p %h/.cache/gtags-staging
+ExecStartPre=/bin/mkdir -p %h/.gtags/.staging
 # gtags -i re-parses a file only if it is newer than GTAGS, so the copy
 # keeps the index's times; a copy dated now would skip every file
 # edited since the last run.
 ExecStartPre=/bin/cp --preserve=timestamps GTAGS GRTAGS GPATH \
-    %h/.cache/gtags-staging/
-ExecStart=/usr/bin/gtags -i %h/.cache/gtags-staging
-ExecStartPost=/bin/mv %h/.cache/gtags-staging/GPATH \
-    %h/.cache/gtags-staging/GTAGS %h/.cache/gtags-staging/GRTAGS %h/.gtags/
+    %h/.gtags/.staging/
+ExecStart=/usr/bin/gtags -i %h/.gtags/.staging
+ExecStartPost=/bin/mv %h/.gtags/.staging/GPATH \
+    %h/.gtags/.staging/GTAGS %h/.gtags/.staging/GRTAGS %h/.gtags/
 # After a failure, drop the 7.5 GB copy; after success it is gone.
-ExecStopPost=/bin/rm -f %h/.cache/gtags-staging/GPATH \
-    %h/.cache/gtags-staging/GTAGS %h/.cache/gtags-staging/GRTAGS
+ExecStopPost=/bin/rm -f %h/.gtags/.staging/GPATH \
+    %h/.gtags/.staging/GTAGS %h/.gtags/.staging/GRTAGS
 # Low priority: it reads tens of GB through the links and must not slow
 # the interactive work or the GPU jobs on this host.
 Nice=19
