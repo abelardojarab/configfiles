@@ -207,13 +207,24 @@ def _limit(limit):
     return limit
 
 
+def _trees():
+    """Return _ROOT's trees, sorted: its directories and links to them.
+
+    Hidden directories are not trees: the index updates stage their
+    copies of the index files in ~/.gtags/.staging and .rebuild.
+    """
+    return [entry for entry in sorted(_ROOT.iterdir())
+            if entry.is_dir() and not entry.name.startswith(".")]
+
+
 def _resolve(path):
     """Return the real file or directory behind a path under _ROOT.
 
     Raises ToolError for an absolute path, a ".." part, a path that
-    does not start with one of _ROOT's trees (the index files beside
-    them are not trees), a missing file, or one whose real location
-    leaves its tree through a link inside it.
+    does not start with one of _trees() (the index files beside them
+    and the hidden staging directories are not trees), a missing file,
+    or one whose real location leaves its tree through a link inside
+    it.
     """
     pure = pathlib.PurePosixPath(path)
     # is_absolute, not a "/" first part: POSIX keeps "//" as its own
@@ -223,7 +234,8 @@ def _resolve(path):
                          "root, as find_files prints them")
     tree = (_ROOT / pure.parts[0]).resolve()
     real = (_ROOT / path).resolve()
-    if not (tree.is_dir() and real.exists() and real.is_relative_to(tree)):
+    if (pure.parts[0].startswith(".") or not tree.is_dir()
+            or not real.exists() or not real.is_relative_to(tree)):
         raise ToolError(f"no file or directory {path!r} in the index")
     return real
 
@@ -345,8 +357,7 @@ def grep_code(pattern: str, path: str, limit: int = 100) -> str:
         raise ToolError("pattern must not be empty")
     limit = _limit(limit)
     if not path.strip("/"):
-        trees = ", ".join(entry.name for entry in sorted(_ROOT.iterdir())
-                          if entry.is_dir())
+        trees = ", ".join(entry.name for entry in _trees())
         raise ToolError(f"path must name a tree or directory: {trees}")
     # A trailing slash makes the kernel resolve a tree's own link,
     # which ripgrep would otherwise skip without --follow.

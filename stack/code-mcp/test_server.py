@@ -86,6 +86,9 @@ class CodeTest(unittest.TestCase):
         root.mkdir()
         (root / "tree").symlink_to(base / "src")
         (root / "GTAGS").write_bytes(b"")
+        # Where the index updates stage their copy of the index files.
+        (root / ".staging").mkdir()
+        (root / ".staging" / "GTAGS").write_bytes(b"")
         (base / "src" / "escape").symlink_to(base / "outside.txt")
         (base / "src" / "lib" / "dir.c").mkdir()
         for name, text in (("add.c", _C), ("k.hpp", _CPP), ("box.py", _PY),
@@ -113,7 +116,8 @@ class CodeTest(unittest.TestCase):
     def test_resolve_rejects_paths_outside_the_trees(self):
         for path in ("", "/etc/passwd", "//etc/passwd",
                      "tree/../../outside.txt", "tree/lib/..", "GTAGS",
-                     "tree/missing.c", "nope/x.c", "tree/escape"):
+                     "tree/missing.c", "nope/x.c", "tree/escape", ".staging",
+                     ".staging/GTAGS"):
             with self.subTest(path=path):
                 with self.assertRaises(ToolError):
                     server._resolve(path)
