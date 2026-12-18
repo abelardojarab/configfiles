@@ -559,6 +559,89 @@ class CodexTest(unittest.TestCase):
                                 {"site": self.ENTRY}), [])
 
 
+class OpencodeTest(unittest.TestCase):
+    TEXT = json.dumps({"tools": {"x_*": False}, "agent": {
+        "ops": {"tools": {"x_*": True}}, "mail": {"tools": {}}, "plan": {}}})
+
+    def test_entries_take_opencodes_shape(self):
+        site = {"url": "http://h/mcp", "headers": {"A": "{env:T}"}}
+        bare = {"url": "http://h/mcp", "headers": {}}
+        tool = {"command": "npx", "args": ["-y", "t"], "env": {"K": "v"}}
+        self.assertEqual(mcp_sync._opencode_entry("site", site), {
+            "type": "remote", "url": "http://h/mcp", "enabled": True,
+            "oauth": False, "headers": {"A": "{env:T}"}})
+        self.assertEqual(mcp_sync._opencode_entry("bare", bare), {
+            "type": "remote", "url": "http://h/mcp", "enabled": True})
+        self.assertNotIn("environment",
+                         mcp_sync._opencode_entry("tool", dict(tool, env={})))
+        self.assertEqual(mcp_sync._opencode_entry("tool", tool), {
+            "type": "local", "command": ["npx", "-y", "t"], "enabled": True,
+            "environment": {"K": "v"}})
+
+    def test_new_server_is_off_except_in_its_groups_agent(self):
+        entry = {"url": "http://h/mcp", "headers": {}, "group": "ops"}
+        data = json.loads(mcp_sync._add_entries("opencode", self.TEXT,
+                                             {"grafana": entry}))
+        self.assertEqual(data["mcp"]["grafana"]["url"], "http://h/mcp")
+        self.assertIs(data["tools"]["grafana_*"], False)
+        self.assertIs(data["agent"]["ops"]["tools"]["grafana_*"], True)
+        self.assertIs(data["agent"]["mail"]["tools"]["grafana_*"], False)
+        self.assertNotIn("tools", data["agent"]["plan"])
+        self.assertIs(data["tools"]["x_*"], False)
+        self.assertIs(data["agent"]["ops"]["tools"]["x_*"], True)
+
+    def test_env_style_writes_env_references_and_names_them(self):
+        client = dict(INLINE, secrets="env")
+        site = mcp_sync._build_entry("site", SITE, client, {})
+        self.assertEqual(site["headers"]["Authorization"],
+                         "Bearer {env:TOKEN}")
+        self.assertEqual(site["env_vars"], ["TOKEN"])
+        tool = mcp_sync._build_entry("tool", TOOL, client, {})
+        self.assertEqual(tool["env"], {"KEY": "{env:KEY}", "URL": "s"})
+        self.assertEqual(tool["env_vars"], ["KEY"])
+
+    def test_a_config_without_tools_or_agents_gets_a_global_gate(self):
+        entry = {"url": "http://h/mcp", "headers": {}, "group": "ops"}
+        data = json.loads(mcp_sync._add_entries(
+            "opencode", "{}", {"grafana": entry}))
+        self.assertEqual(data["tools"], {"grafana_*": False})
+
+    def test_notes_name_exports_and_servers_no_agent_got(self):
+        entries = {"site": {"env_vars": ["TOKEN"], "group": "ops",
+                            "placed": True},
+                   "tool": {"env_vars": ["KEY"], "group": "games",
+                            "placed": False}}
+        self.assertEqual(
+            mcp_sync._opencode_notes({"format": "opencode"}, entries),
+            ["  export KEY where opencode starts",
+             "  export TOKEN where opencode starts",
+             "  tool is off in every agent (no games subagent): turn tool_*"
+             " on by hand where games is loaded"])
+
+    def test_notes_are_empty_for_other_clients(self):
+        entries = {"tool": {"env_vars": ["KEY"], "group": "games",
+                            "placed": False}}
+        self.assertEqual(
+            mcp_sync._opencode_notes({"format": "codex"}, entries), [])
+
+    def test_gate_places_a_server_only_in_its_groups_agent_with_tools(self):
+        # "plan" has no tools map, so it cannot get a server.
+        text = json.dumps({"agent": {
+            "ops": {"tools": {}}, "orchestrator": {"tools": {}},
+            "plan": {}}})
+        for server, group, placed in (("grafana", "ops", True),
+                                      ("search2", "web-info", False),
+                                      ("web", "plan", False)):
+            entry = {"url": "http://h/mcp", "headers": {}, "group": group}
+            with self.subTest(server=server):
+                data = json.loads(mcp_sync._add_entries(
+                    "opencode", text, {server: entry}))
+                self.assertIs(entry["placed"], placed)
+                self.assertIs(data["agent"]["orchestrator"]["tools"][
+                    server + "_*"], False)
+                self.assertNotIn("tools", data["agent"]["plan"])
+
+
 class SyncTest(unittest.TestCase):
     # Claude Code writes 2-space JSON without a final newline, VS Code
     # 4-space JSON with one.
@@ -657,6 +740,20 @@ class SyncTest(unittest.TestCase):
         with open(path) as config:
             self.assertIn('http_headers = { "Authorization" = "Bearer t0k" }',
                           config.read())
+
+    def test_opencode_client_is_gated_by_group_with_notes(self):
+        self.manifest["servers"]["grafana"]["headers"] = {
+            "Authorization": "Bearer ${TOKEN}"}
+        text = json.dumps({"agent": {"ops": {"tools": {}}}})
+        path = self.client("opencode", text, format="opencode",
+                           network="host", secrets="env", groups=["ops"])
+        self.assertEqual(self.run_sync(True)[1].splitlines()[1:],
+                         ["  export TOKEN where opencode starts"])
+        with open(path) as config:
+            data = json.load(config)
+        self.assertEqual(data["mcp"]["grafana"]["headers"],
+                         {"Authorization": "Bearer {env:TOKEN}"})
+        self.assertIs(data["agent"]["ops"]["tools"]["grafana_*"], True)
 
     def test_a_server_that_cannot_be_built_changes_no_file(self):
         # "a" is planned before "b" fails on the unset secret.

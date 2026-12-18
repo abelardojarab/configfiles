@@ -42,6 +42,7 @@ _WRITERS = {
     "claude": ("inline", "helper"),
     "vscode": ("inline",),
     "codex": ("inline", "helper"),
+    "opencode": ("env",),
 }
 # Codex keeps one [mcp_servers.<name>] table per server, the name bare or
 # quoted; deeper tables such as [mcp_servers.<name>.env] are not servers.
@@ -164,6 +165,12 @@ def resolve(value, network):
     if isinstance(value, dict):
         return value[network]
     return value
+
+
+def _group_of(manifest, server):
+    """Returns the group the server is in."""
+    return next(group for group, servers in manifest["groups"].items()
+                if server in servers)
 
 
 def _expected_servers(manifest, client):
@@ -296,11 +303,14 @@ def _secret(name, secrets):
     return value
 
 
-def _render(text, secrets):
-    """Returns text with each ${VAR} replaced by VAR's value.
+def _render(text, style, secrets):
+    """Returns text with each ${VAR} as VAR's value, or {env:VAR} for env.
 
     Raises ValueError for a VAR unset or empty in stack/.env.
+    The env style reads no VAR and never raises.
     """
+    if style == "env":
+        return _SECRET.sub(r"{env:\1}", text)
     return _SECRET.sub(lambda match: _secret(match.group(1), secrets), text)
 
 
@@ -311,6 +321,12 @@ def _split(mapping, network):
         value = resolve(value, network)
         (secret if _SECRET.search(value) else plain)[key] = value
     return plain, secret
+
+
+def _secret_names(secret):
+    """Returns the sorted VAR names the ${VAR}s in a secret map refer to."""
+    return sorted({name for value in secret.values()
+                   for name in _SECRET.findall(value)})
 
 
 def _helper_header(server, secret):
@@ -341,20 +357,27 @@ def _build_entry(server, spec, client, secrets):
     manifest sets none. Raises ValueError when a secret written into the
     file is unset or empty, or a stdio server's secret cannot pass through
     with-env.
+
+    For the env style both also have env_vars, the VARs their {env:VAR}s
+    name.
     """
     style, network = client["secrets"], client["network"]
     entry = {"timeout": spec.get("timeout")}
     if "url" in spec:
         plain, secret = _split(spec.get("headers"), network)
+        if style == "env":
+            entry["env_vars"] = _secret_names(secret)
         entry.update(url=resolve(spec["url"], network), headers=plain)
         if style == "helper" and secret:
             entry["secret_headers"] = secret
         else:
             entry["headers"].update(
-                (key, _render(value, secrets))
+                (key, _render(value, style, secrets))
                 for key, value in secret.items())
         return entry
     plain, secret = _split(spec.get("env"), network)
+    if style == "env":
+        entry["env_vars"] = _secret_names(secret)
     command, args = spec["command"], list(spec.get("args") or [])
     env = {}
     cache = client.get("npm_cache")
@@ -370,7 +393,7 @@ def _build_entry(server, spec, client, secrets):
         args = sorted(secret) + ["--", command] + args
         command = os.path.join(_HELPERS, "with-env")
     else:
-        env.update((key, _render(value, secrets))
+        env.update((key, _render(value, style, secrets))
                    for key, value in secret.items())
     entry.update(command=command, args=args, env=env)
     return entry
@@ -397,6 +420,40 @@ def _json_entry(server, entry):
     if entry["env"]:
         out["env"] = entry["env"]
     return out
+
+
+def _opencode_entry(_server, entry):
+    """Returns an opencode.json mcp entry for a neutral entry."""
+    if "url" in entry:
+        out = {"type": "remote", "url": entry["url"], "enabled": True}
+        if entry["headers"]:
+            out.update(oauth=False, headers=entry["headers"])
+        return out
+    out = {"type": "local", "command": [entry["command"]] + entry["args"],
+           "enabled": True}
+    if entry["env"]:
+        out["environment"] = entry["env"]
+    return out
+
+
+def _gate_opencode(data, server, group):
+    """Turns the server's tools off globally and in every agent but group's.
+
+    opencode loads every MCP tool into every agent unless a tools map turns
+    it off, so a new server stays off except in the subagent named after
+    its group (repos-ci, ops, mail), if there is one. Only an agent with a
+    tools map is changed: one without inherits the global off, even
+    group's. A web-info or local server has no such subagent, so it stays
+    off everywhere until it is turned on where its group is loaded.
+    Returns whether an agent got the server.
+    """
+    key, placed = server + "_*", False
+    data.setdefault("tools", {})[key] = False
+    for name, agent in data.get("agent", {}).items():
+        if "tools" in agent:
+            agent["tools"][key] = name == group
+            placed = placed or name == group
+    return placed
 
 
 def _toml(value):
@@ -454,6 +511,7 @@ def _codex_table(server, entry):
 _JSON_SHAPES = {
     "claude": _json_entry,
     "vscode": _json_entry,
+    "opencode": _opencode_entry,
 }
 
 
@@ -465,6 +523,8 @@ def _add_entries(client_format, text, entries):
 
     A JSON file keeps its indent and final newline; a Codex file gets one
     table per entry after its last line.
+
+    An opencode entry also gets placed: whether an agent got the server.
     """
     if client_format == "codex":
         tables = [_codex_table(server, entry)
@@ -477,6 +537,8 @@ def _add_entries(client_format, text, entries):
     shape = _JSON_SHAPES[client_format]
     for server, entry in entries.items():
         servers[server] = shape(server, entry)
+        if client_format == "opencode":
+            entry["placed"] = _gate_opencode(data, server, entry["group"])
     out = json.dumps(data, indent=len(match.group(1)) if match else 2)
     return out + "\n" if text.endswith("\n") else out
 
@@ -500,6 +562,27 @@ def _env_notes(client, entries):
         have = {}
     return ["  set %s in %s" % (name, client["env_file"])
             for name in sorted(names - set(have))]
+
+
+def _opencode_notes(client, entries):
+    """Returns the lines that say what opencode needs for its new entries.
+
+    An opencode entry reads {env:VAR} from the environment its wrappers
+    export, so each VAR gets an export line; a server no agent got (see
+    _gate_opencode) gets a line, as it is off everywhere. Returns no lines
+    for other clients.
+    """
+    if client["format"] != "opencode":
+        return []
+    names = {name for entry in entries.values()
+             for name in entry["env_vars"]}
+    return (["  export %s where opencode starts" % name
+             for name in sorted(names)]
+            + ["  %s is off in every agent (no %s subagent): turn %s_* on"
+               " by hand where %s is loaded"
+               % (server, entry["group"], server, entry["group"])
+               for server, entry in sorted(entries.items())
+               if not entry["placed"]])
 
 
 def _write(path, text):
@@ -553,9 +636,12 @@ def sync(manifest, secrets, apply):
         entries = {server: _build_entry(server, manifest["servers"][server],
                                        client, secrets)
                    for server in missing}
+        for server, entry in entries.items():
+            entry["group"] = _group_of(manifest, server)
         writes.append((name, path, missing,
                        _add_entries(client["format"], text, entries)))
         notes[name] = _env_notes(client, entries)
+        notes[name] += _opencode_notes(client, entries)
     for name, path, missing, text in writes:
         if not apply:
             print("%s: would add %s" % (name, ", ".join(missing)))

@@ -182,6 +182,8 @@ servers:
 # `secrets`. `npm_cache` is the npm cache an npx server gets on the host.
 # Codex reads a `helper` header's VAR from its environment, which
 # `env_file` fills; a stdio VAR still goes through with-env.
+# `env` writes {env:VAR}, which opencode reads from the environment its
+# wrappers export.
 
 clients:
   claude-host:
@@ -225,6 +227,8 @@ clients:
     format: opencode
     network: host
     groups: all
+    secrets: env
+    npm_cache: /home/abelardojara/.cache/mcp-npm
   hermes:
     {path: ~/.hermes/config.yaml, format: hermes, network: host, groups: all}
   claude-hermes:
