@@ -180,6 +180,8 @@ servers:
 # ~/.claude/mcp-helpers reads VAR from stack/.env when the server starts
 # (host clients only). A client whose format has no writer has no
 # `secrets`. `npm_cache` is the npm cache an npx server gets on the host.
+# Codex reads a `helper` header's VAR from its environment, which
+# `env_file` fills; a stdio VAR still goes through with-env.
 
 clients:
   claude-host:
@@ -208,6 +210,9 @@ clients:
     format: codex
     network: host
     groups: all
+    secrets: helper
+    npm_cache: /home/abelardojara/.cache/mcp-npm
+    env_file: ~/.codex/.env
   vscode-host:
     path: ~/.config/Code/User/mcp.json
     format: vscode
@@ -233,6 +238,7 @@ clients:
     format: codex
     network: host
     groups: all
+    secrets: inline
   claude-code-server:
     path: ~/containers/code-server/config/.claude.json
     format: claude
@@ -244,6 +250,7 @@ clients:
     format: codex
     network: stack
     groups: all
+    secrets: inline
   vscode-code-server:
     path: ~/containers/code-server/config/data/User/mcp.json
     format: vscode

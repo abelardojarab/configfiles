@@ -180,6 +180,27 @@ class ValidateTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "absolute path"):
                     mcp_sync.validate(manifest)
 
+    def test_rejects_an_env_file_that_is_not_an_absolute_path(self):
+        for env_file in (None, 123, "", ".env"):
+            manifest = manifest_with()
+            manifest["clients"]["wrapper"].update(
+                format="codex", secrets="helper", network="host",
+                env_file=env_file)
+            with self.subTest(env_file=env_file):
+                with self.assertRaisesRegex(ValueError, "absolute path"):
+                    mcp_sync.validate(manifest)
+
+    def test_rejects_env_file_off_a_codex_helper_client(self):
+        for fields in ({"format": "claude", "secrets": "helper"},
+                       {"format": "codex", "secrets": "inline"},
+                       {"format": "hermes", "secrets": None}):
+            manifest = manifest_with()
+            manifest["clients"]["wrapper"].update(
+                fields, network="host", env_file="/e")
+            with self.subTest(fields=fields):
+                with self.assertRaisesRegex(ValueError, "env_file"):
+                    mcp_sync.validate(manifest)
+
     def test_rejects_helpers_off_the_host(self):
         manifest = manifest_with()
         manifest["clients"]["wrapper"]["network"] = "stack"
@@ -451,6 +472,93 @@ class JsonEntryTest(unittest.TestCase):
                     mcp_sync._json_entry("site", entry)
 
 
+class CodexTest(unittest.TestCase):
+    HELPED = {"url": "http://h/mcp", "headers": {"X-User": "me"},
+              "secret_headers": {"Authorization": "Bearer ${TOKEN}",
+                                 "X-Password": "${KEY}"},
+              "timeout": 120}
+
+    def test_helper_http_names_the_variables_codex_reads(self):
+        self.assertEqual(mcp_sync._codex_table("site", self.HELPED), "\n".join([
+            "[mcp_servers.site]",
+            'url = "http://h/mcp"',
+            'bearer_token_env_var = "TOKEN"',
+            'http_headers = { "X-User" = "me" }',
+            'env_http_headers = { "X-Password" = "KEY" }',
+            "startup_timeout_sec = 60",
+            "tool_timeout_sec = 120", ""]))
+
+    def test_refuses_a_secret_header_codex_cannot_read(self):
+        # bearer_token_env_var sets Authorization only, with Bearer.
+        for header, value in (("X-Key", "k=${KEY}"), ("X-Key", "Bearer ${KEY}"),
+                              ("Authorization", "Basic ${KEY}")):
+            entry = dict(self.HELPED, secret_headers={header: value})
+            with self.subTest(header=header, value=value):
+                with self.assertRaisesRegex(ValueError,
+                                            "cannot read " + header):
+                    mcp_sync._codex_table("site", entry)
+
+    def test_a_whole_secret_authorization_is_an_env_header(self):
+        entry = dict(self.HELPED, secret_headers={"Authorization": "${KEY}"})
+        self.assertIn('env_http_headers = { "Authorization" = "KEY" }',
+                      mcp_sync._codex_table("site", entry))
+
+    def test_stdio_table_without_a_timeout_and_with_a_quoted_name(self):
+        entry = {"command": "npx", "args": ["-y", 'a"b'], "env": {"K": "v"},
+                 "timeout": None}
+        self.assertEqual(mcp_sync._codex_table("t\u00e9", entry), "\n".join([
+            '[mcp_servers."t\\u00e9"]',
+            'command = "npx"',
+            'args = ["-y", "a\\"b"]',
+            'env = { "K" = "v" }',
+            "startup_timeout_sec = 60", ""]))
+
+    def test_stdio_table_without_env_has_no_env_line(self):
+        entry = {"command": "uvx", "args": [], "env": {}, "timeout": None}
+        self.assertNotIn("env =", mcp_sync._codex_table("tool", entry))
+
+    ENTRY = {"url": "http://h/mcp", "headers": {}, "timeout": None}
+
+    @staticmethod
+    def table(name):
+        return ('[mcp_servers.%s]\nurl = "http://h/mcp"\n'
+                "startup_timeout_sec = 60\n" % name)
+
+    def test_each_table_follows_one_blank_line(self):
+        self.assertEqual(
+            mcp_sync._add_entries("codex", 'model = "x"\n\n',
+                                  {"a": self.ENTRY, "b": self.ENTRY}),
+            'model = "x"\n\n' + self.table("a") + "\n" + self.table("b"))
+
+    def test_a_blank_file_gets_no_leading_blank_line(self):
+        self.assertEqual(
+            mcp_sync._add_entries("codex", "\n", {"a": self.ENTRY}),
+            self.table("a"))
+
+    def test_env_notes_name_the_variables_the_env_file_lacks(self):
+        with tempfile.NamedTemporaryFile("w") as env:
+            env.write("TOKEN=x\n")
+            env.flush()
+            notes = mcp_sync._env_notes({"env_file": env.name},
+                                        {"site": self.HELPED})
+        self.assertEqual(notes, ["  set KEY in %s" % env.name])
+
+    def test_env_notes_are_empty_for_a_client_without_env_file(self):
+        self.assertEqual(mcp_sync._env_notes({}, {"site": self.HELPED}), [])
+
+    def test_env_notes_count_a_missing_env_file_as_empty(self):
+        self.assertEqual(
+            mcp_sync._env_notes({"env_file": "/nonexistent/codex.env"},
+                                {"site": self.HELPED}),
+            ["  set KEY in /nonexistent/codex.env",
+             "  set TOKEN in /nonexistent/codex.env"])
+
+    def test_env_notes_skip_entries_without_secret_headers(self):
+        self.assertEqual(
+            mcp_sync._env_notes({"env_file": "/nonexistent/codex.env"},
+                                {"site": self.ENTRY}), [])
+
+
 class SyncTest(unittest.TestCase):
     # Claude Code writes 2-space JSON without a final newline, VS Code
     # 4-space JSON with one.
@@ -523,6 +631,32 @@ class SyncTest(unittest.TestCase):
         left = sorted(name for name in os.listdir(self.temp_dir.name)
                       if not name.startswith("claude.bak-mcp-sync-"))
         self.assertEqual(left, ["claude"])
+
+    def test_codex_client_gets_tables_and_notes_for_its_env_file(self):
+        env = os.path.join(self.temp_dir.name, "codex.env")
+        with open(env, "w") as out:
+            out.write("OTHER=1\n")
+        self.manifest["servers"]["grafana"]["headers"] = {
+            "Authorization": "Bearer ${TOKEN}"}
+        path = self.client("codex", 'model = "x"\n', format="codex",
+                           network="host", secrets="helper", env_file=env)
+        status, out = self.run_sync(True)
+        self.assertEqual(status, 0)
+        self.assertIn("  set TOKEN in %s\n" % env, out)
+        with open(path) as config:
+            self.assertIn('[mcp_servers.grafana]\nurl = "http://h/mcp"\n'
+                          'bearer_token_env_var = "TOKEN"\n', config.read())
+
+    def test_inline_codex_client_gets_the_value_and_no_notes(self):
+        self.manifest["servers"]["grafana"]["headers"] = {
+            "Authorization": "Bearer ${TOKEN}"}
+        path = self.client("codex", "", format="codex", groups=["ops"])
+        status, out = self.run_sync(True)
+        self.assertEqual(status, 0)
+        self.assertNotIn("  set ", out)
+        with open(path) as config:
+            self.assertIn('http_headers = { "Authorization" = "Bearer t0k" }',
+                          config.read())
 
     def test_a_server_that_cannot_be_built_changes_no_file(self):
         # "a" is planned before "b" fails on the unset secret.

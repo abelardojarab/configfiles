@@ -41,6 +41,7 @@ _SECRET = re.compile(r"\$\{(\w+)\}")
 _WRITERS = {
     "claude": ("inline", "helper"),
     "vscode": ("inline",),
+    "codex": ("inline", "helper"),
 }
 # Codex keeps one [mcp_servers.<name>] table per server, the name bare or
 # quoted; deeper tables such as [mcp_servers.<name>.env] are not servers.
@@ -142,6 +143,16 @@ def validate(manifest):
                                     or client["format"] not in _WRITERS):
             raise ValueError("client %s: npm_cache is for a host client"
                              " sync writes" % name)
+        kind = (client["format"], client.get("secrets"))
+        env_file = client.get("env_file", _UNSET)
+        if env_file is not _UNSET and kind != ("codex", "helper"):
+            raise ValueError("client %s: env_file is for a Codex helper"
+                             " client" % name)
+        if env_file is not _UNSET and (
+                not isinstance(env_file, str)
+                or not os.path.isabs(os.path.expanduser(env_file))):
+            raise ValueError("client %s: env_file needs an absolute path"
+                             % name)
         if cache is not _UNSET and (not isinstance(cache, str)
                                     or not os.path.isabs(cache)):
             raise ValueError("client %s: npm_cache needs an absolute path"
@@ -388,6 +399,57 @@ def _json_entry(server, entry):
     return out
 
 
+def _toml(value):
+    """Returns a string, list or string map written in TOML."""
+    if isinstance(value, dict):
+        return "{ %s }" % ", ".join("%s = %s" % (json.dumps(key), _toml(item))
+                                   for key, item in value.items())
+    # An ASCII JSON string (json.dumps escapes the rest) or list of them is
+    # TOML too, but for characters past U+FFFF and DEL, which no config
+    # here uses.
+    return json.dumps(value)
+
+
+def _codex_table(server, entry):
+    """Returns the [mcp_servers.<server>] table for a neutral entry.
+
+    Codex reads a helper-style secret from its own environment: a Bearer
+    token through bearer_token_env_var, another header whose whole value
+    is ${VAR} through env_http_headers. Raises ValueError for any other
+    secret header.
+    """
+    bare = re.fullmatch(r"[A-Za-z0-9_-]+", server)
+    key = server if bare else json.dumps(server)
+    lines = ["[mcp_servers.%s]" % key]
+    if "url" in entry:
+        lines.append("url = %s" % _toml(entry["url"]))
+        env_headers = {}
+        for header, value in (entry.get("secret_headers") or {}).items():
+            bearer = re.fullmatch(r"Bearer \$\{(\w+)\}", value)
+            whole = _SECRET.fullmatch(value)
+            if header == "Authorization" and bearer:
+                lines.append("bearer_token_env_var = %s"
+                             % _toml(bearer.group(1)))
+            elif whole:
+                env_headers[header] = whole.group(1)
+            else:
+                raise ValueError("%s: Codex cannot read %s from its "
+                                 "environment" % (server, header))
+        if entry["headers"]:
+            lines.append("http_headers = %s" % _toml(entry["headers"]))
+        if env_headers:
+            lines.append("env_http_headers = %s" % _toml(env_headers))
+    else:
+        lines.append("command = %s" % _toml(entry["command"]))
+        lines.append("args = %s" % _toml(entry["args"]))
+        if entry["env"]:
+            lines.append("env = %s" % _toml(entry["env"]))
+    lines.append("startup_timeout_sec = 60")
+    if entry["timeout"]:
+        lines.append("tool_timeout_sec = %d" % entry["timeout"])
+    return "\n".join(lines) + "\n"
+
+
 # How each JSON format writes a neutral entry.
 _JSON_SHAPES = {
     "claude": _json_entry,
@@ -399,10 +461,16 @@ def _add_entries(client_format, text, entries):
     """Returns the client file's text with entries added.
 
     Raises ValueError for a JSON file that does not parse or for secret
-    headers no helper sends.
+    headers that no helper, or for Codex no environment variable, sends.
 
-    A JSON file keeps its indent and final newline.
+    A JSON file keeps its indent and final newline; a Codex file gets one
+    table per entry after its last line.
     """
+    if client_format == "codex":
+        tables = [_codex_table(server, entry)
+                  for server, entry in entries.items()]
+        head = [text.rstrip("\n") + "\n"] if text.strip() else []
+        return "\n".join(head + tables)
     match = re.match(r'\{\n( +)"', text)
     data = json.loads(text)
     servers = data.setdefault(_SERVER_KEYS[client_format], {})
@@ -411,6 +479,27 @@ def _add_entries(client_format, text, entries):
         servers[server] = shape(server, entry)
     out = json.dumps(data, indent=len(match.group(1)) if match else 2)
     return out + "\n" if text.endswith("\n") else out
+
+
+def _env_notes(client, entries):
+    """Returns a line per helper secret VAR missing from the client's env_file.
+
+    A Codex helper entry names a header's VAR, which Codex reads from
+    env_file (~/.codex/.env); a missing env_file lacks every VAR. A stdio
+    VAR goes through with-env, which reads stack/.env itself. Returns no
+    lines for a client without env_file.
+    """
+    names = {name for entry in entries.values()
+             for value in (entry.get("secret_headers") or {}).values()
+             for name in _SECRET.findall(value)}
+    if not client.get("env_file"):
+        return []
+    try:
+        have = _env_secrets(os.path.expanduser(client["env_file"]))
+    except FileNotFoundError:
+        have = {}
+    return ["  set %s in %s" % (name, client["env_file"])
+            for name in sorted(names - set(have))]
 
 
 def _write(path, text):
@@ -443,7 +532,7 @@ def sync(manifest, secrets, apply):
     changed. Without apply nothing is written. Returns 1 if a file is
     missing or a server is left to add by hand, else 0.
     """
-    status, writes = 0, []
+    status, writes, notes = 0, [], {}
     for name, client in manifest["clients"].items():
         path = os.path.expanduser(client["path"])
         try:
@@ -466,6 +555,7 @@ def sync(manifest, secrets, apply):
                    for server in missing}
         writes.append((name, path, missing,
                        _add_entries(client["format"], text, entries)))
+        notes[name] = _env_notes(client, entries)
     for name, path, missing, text in writes:
         if not apply:
             print("%s: would add %s" % (name, ", ".join(missing)))
@@ -473,6 +563,8 @@ def sync(manifest, secrets, apply):
             backup = _write(path, text)
             print("%s: added %s (backup %s)"
                   % (name, ", ".join(missing), backup))
+        for note in notes[name]:
+            print(note)
     return status
 
 
