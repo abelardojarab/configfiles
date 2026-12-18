@@ -1,4 +1,4 @@
-"""Tests for mcp_sync: manifest validation, client parsing and drift."""
+"""Tests for mcp_sync: the manifest, client parsing, drift and sync."""
 
 # The tests read the module's private names directly.
 # pylint: disable=protected-access
@@ -26,10 +26,12 @@ MANIFEST = {
         "everything": {
             "path": "a", "format": "claude", "network": "stack",
             "groups": "all",
+            "secrets": "inline",
         },
         "wrapper": {
             "path": "b", "format": "claude", "network": "host",
             "groups": ["web"],
+            "secrets": "helper",
         },
     },
 }
@@ -146,6 +148,43 @@ class ValidateTest(unittest.TestCase):
             with self.subTest(field=field, value=value):
                 with self.assertRaisesRegex(ValueError, message):
                     mcp_sync.validate(manifest)
+
+
+    def test_rejects_a_secrets_style_the_format_cannot_write(self):
+        # vscode has no helper; hermes has no writer, so no style at all.
+        for client_format, style, message in (
+                ("vscode", "helper", "needs secrets: one of inline"),
+                ("hermes", "inline", "format hermes has no writer")):
+            manifest = manifest_with()
+            manifest["clients"]["wrapper"].update(format=client_format,
+                                                  secrets=style)
+            with self.subTest(client_format=client_format):
+                with self.assertRaisesRegex(ValueError, message):
+                    mcp_sync.validate(manifest)
+
+    def test_rejects_npm_cache_off_the_host_or_without_a_writer(self):
+        for fields in ({"network": "stack", "secrets": "inline"},
+                       {"format": "hermes", "secrets": None}):
+            manifest = manifest_with()
+            manifest["clients"]["wrapper"].update(fields, npm_cache="/c")
+            with self.subTest(fields=fields):
+                with self.assertRaisesRegex(ValueError, "npm_cache"):
+                    mcp_sync.validate(manifest)
+
+    def test_rejects_an_npm_cache_that_is_not_an_absolute_path(self):
+        for cache in ("", None, "~/.cache/mcp-npm"):
+            manifest = manifest_with()
+            manifest["clients"]["wrapper"].update(
+                network="host", secrets="inline", npm_cache=cache)
+            with self.subTest(cache=cache):
+                with self.assertRaisesRegex(ValueError, "absolute path"):
+                    mcp_sync.validate(manifest)
+
+    def test_rejects_helpers_off_the_host(self):
+        manifest = manifest_with()
+        manifest["clients"]["wrapper"]["network"] = "stack"
+        with self.assertRaisesRegex(ValueError, "host only"):
+            mcp_sync.validate(manifest)
 
 
 class ParseTest(unittest.TestCase):
@@ -310,6 +349,220 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(mcp_sync.check(manifest), 0)
 
 
+SECRETS = {"TOKEN": "t0k", "KEY": "k3y"}
+INLINE = {"network": "stack", "secrets": "inline"}
+HELPER = {"network": "host", "secrets": "helper", "npm_cache": "/cache"}
+SITE = {"url": {"host": "http://h/mcp", "stack": "http://s/mcp"},
+        "headers": {"Authorization": "Bearer ${TOKEN}", "X-Mode": "ro"},
+        "timeout": 120}
+TOOL = {"command": "npx", "args": ["-y", "tool"],
+        "env": {"KEY": "${KEY}", "URL": {"host": "h", "stack": "s"}}}
+
+
+class BuildEntryTest(unittest.TestCase):
+
+    def test_inline_http_writes_the_value_and_the_network_url(self):
+        entry = mcp_sync._build_entry("site", SITE, INLINE, SECRETS)
+        self.assertEqual(entry["url"], "http://s/mcp")
+        self.assertEqual(entry["headers"],
+                         {"Authorization": "Bearer t0k", "X-Mode": "ro"})
+        self.assertEqual(entry["timeout"], 120)
+
+    def test_helper_http_leaves_secret_headers_to_the_helpers(self):
+        entry = mcp_sync._build_entry("site", SITE, HELPER, SECRETS)
+        self.assertEqual(entry["headers"], {"X-Mode": "ro"})
+        self.assertEqual(entry["secret_headers"],
+                         {"Authorization": "Bearer ${TOKEN}"})
+
+    def test_an_unset_or_empty_secret_is_refused(self):
+        for secrets in ({}, {"TOKEN": ""}):
+            with self.subTest(secrets=secrets):
+                with self.assertRaisesRegex(ValueError, "TOKEN is not set"):
+                    mcp_sync._build_entry("site", SITE, INLINE, secrets)
+
+    def test_inline_stdio_writes_the_value_and_no_npm_cache_unset(self):
+        entry = mcp_sync._build_entry("tool", TOOL, INLINE, SECRETS)
+        self.assertEqual((entry["command"], entry["args"]),
+                         ("npx", ["-y", "tool"]))
+        self.assertEqual(entry["env"], {"KEY": "k3y", "URL": "s"})
+
+    def test_helper_stdio_runs_through_with_env_with_the_npm_cache(self):
+        entry = mcp_sync._build_entry("tool", TOOL, HELPER, SECRETS)
+        self.assertEqual(entry["command"], mcp_sync._HELPERS + "/with-env")
+        self.assertEqual(entry["args"], ["KEY", "--", "npx", "-y", "tool"])
+        self.assertEqual(entry["env"], {"NPM_CONFIG_CACHE": "/cache",
+                                        "URL": "h"})
+
+    def test_a_command_without_args_gets_an_empty_list(self):
+        entry = mcp_sync._build_entry("tool", {"command": "uvx"}, INLINE, {})
+        self.assertEqual(entry["args"], [])
+
+    def test_npm_cache_is_for_npx_only(self):
+        spec = {"command": "uvx", "args": ["tool"]}
+        entry = mcp_sync._build_entry("tool", spec, HELPER, SECRETS)
+        self.assertEqual(entry["env"], {})
+
+    def test_helper_leaves_servers_without_secrets_as_they_are(self):
+        tool = mcp_sync._build_entry("tool", {"command": "uvx", "args": ["t"]},
+                                    HELPER, SECRETS)
+        self.assertEqual((tool["command"], tool["args"]), ("uvx", ["t"]))
+        site = mcp_sync._build_entry("site", {"url": "http://h/mcp"}, HELPER,
+                                    SECRETS)
+        self.assertNotIn("secret_headers", site)
+
+    def test_helper_stdio_refuses_a_renamed_secret(self):
+        spec = dict(TOOL, env={"API_KEY": "${KEY}"})
+        with self.assertRaisesRegex(ValueError, "cannot set API_KEY"):
+            mcp_sync._build_entry("tool", spec, HELPER, SECRETS)
+
+
+class JsonEntryTest(unittest.TestCase):
+    HELPED = {"url": "http://h/mcp", "headers": {"X-Mode": "ro"},
+              "secret_headers": {"Authorization": "Bearer ${TOKEN}"}}
+
+    def test_sends_a_bearer_token_through_bearer(self):
+        self.assertEqual(mcp_sync._json_entry("site", self.HELPED), {
+            "type": "http", "url": "http://h/mcp",
+            "headers": {"X-Mode": "ro"},
+            "headersHelper": mcp_sync._HELPERS + "/bearer TOKEN"})
+
+    def test_prefers_the_servers_own_helper_for_every_header(self):
+        with tempfile.TemporaryDirectory() as helpers:
+            open(os.path.join(helpers, "site"), "w").close()
+            with mock.patch.object(mcp_sync, "_HELPERS", helpers):
+                out = mcp_sync._json_entry("site", self.HELPED)
+        self.assertEqual(out["headersHelper"], helpers + "/site")
+        self.assertNotIn("headers", out)
+
+    def test_stdio_entry_keeps_its_env(self):
+        entry = {"command": "uvx", "args": ["t"], "env": {"K": "v"}}
+        self.assertEqual(mcp_sync._json_entry("tool", entry), {
+            "type": "stdio", "command": "uvx", "args": ["t"],
+            "env": {"K": "v"}})
+
+    def test_refuses_headers_no_helper_sends(self):
+        # bearer sends one header only, so a second secret needs a helper.
+        for secret in ({"X-Password": "${TOKEN}"},
+                       {"Authorization": "Bearer ${TOKEN}",
+                        "X-Password": "${KEY}"}):
+            entry = dict(self.HELPED, secret_headers=secret)
+            with self.subTest(secret=sorted(secret)):
+                with self.assertRaisesRegex(ValueError, "no helper sends"):
+                    mcp_sync._json_entry("site", entry)
+
+
+class SyncTest(unittest.TestCase):
+    # Claude Code writes 2-space JSON without a final newline, VS Code
+    # 4-space JSON with one.
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.manifest = manifest_with()
+        self.manifest["clients"] = {}
+
+    def client(self, name, text, **fields):
+        path = os.path.join(self.temp_dir.name, name)
+        with open(path, "w") as out:
+            out.write(text)
+        self.manifest["clients"][name] = dict(
+            {"path": path, "format": "claude", "network": "stack",
+             "groups": "all", "secrets": "inline"}, **fields)
+        return path
+
+    def run_sync(self, apply):
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            status = mcp_sync.sync(self.manifest, SECRETS, apply)
+        return status, out.getvalue()
+
+    def test_dry_run_names_what_it_would_add_and_writes_nothing(self):
+        text = '{\n  "mcpServers": {}\n}'
+        path = self.client("claude", text)
+        self.assertEqual(self.run_sync(False),
+                         (0, "claude: would add fetch, grafana\n"))
+        with open(path) as config:
+            self.assertEqual(config.read(), text)
+
+    def test_apply_adds_entries_in_the_files_indent_and_keeps_a_backup(self):
+        text = '{\n    "servers": {\n        "fetch": {"x": 1}\n    }\n}\n'
+        path = self.client("vscode", text, format="vscode")
+        status, out = self.run_sync(True)
+        self.assertEqual(status, 0)
+        self.assertIn("vscode: added grafana (backup ", out)
+        with open(path) as config:
+            written = config.read()
+        self.assertTrue(written.startswith('{\n    "servers"'))
+        self.assertTrue(written.endswith("}\n"))
+        servers = json.loads(written)["servers"]
+        self.assertEqual(servers["fetch"], {"x": 1})
+        self.assertEqual(servers["grafana"],
+                         {"type": "http", "url": "http://s/mcp"})
+        backups = [name for name in os.listdir(self.temp_dir.name)
+                   if name.startswith("vscode.bak-mcp-sync-")]
+        self.assertEqual(len(backups), 1)
+
+    def test_apply_writes_a_stdio_entry_and_creates_the_server_map(self):
+        path = self.client("claude", "{}", groups=["web"])
+        self.run_sync(True)
+        with open(path) as config:
+            written = config.read()
+        self.assertFalse(written.endswith("\n"))
+        self.assertTrue(written.startswith('{\n  "mcpServers"'))
+        self.assertEqual(json.loads(written)["mcpServers"]["fetch"],
+                         {"type": "stdio", "command": "uvx",
+                          "args": ["mcp-server-fetch"]})
+
+    def test_a_failed_write_leaves_the_file_and_no_temporary_file(self):
+        path = self.client("claude", "{}")
+        with mock.patch.object(mcp_sync.os, "replace",
+                               side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.run_sync(True)
+        with open(path) as config:
+            self.assertEqual(config.read(), "{}")
+        left = sorted(name for name in os.listdir(self.temp_dir.name)
+                      if not name.startswith("claude.bak-mcp-sync-"))
+        self.assertEqual(left, ["claude"])
+
+    def test_a_server_that_cannot_be_built_changes_no_file(self):
+        # "a" is planned before "b" fails on the unset secret.
+        self.manifest["servers"]["grafana"]["headers"] = {"X": "${UNSET}"}
+        path = self.client("a", "{}", groups=["web"])
+        self.client("b", "{}")
+        with self.assertRaisesRegex(ValueError, "UNSET is not set"):
+            self.run_sync(True)
+        with open(path) as config:
+            self.assertEqual(config.read(), "{}")
+
+    def test_a_format_without_a_writer_returns_1(self):
+        self.client("hermes", "mcp_servers: {}\n", format="hermes",
+                    secrets=None)
+        self.assertEqual(self.run_sync(True),
+                         (1, "hermes: add by hand: fetch, grafana\n"))
+
+    def test_a_missing_file_returns_1(self):
+        path = os.path.join(self.temp_dir.name, "gone")
+        self.manifest["clients"]["gone"] = {
+            "path": path, "format": "claude", "network": "stack",
+            "groups": "all", "secrets": "inline"}
+        self.assertEqual(self.run_sync(True), (1, "gone: no file %s\n" % path))
+
+    def test_a_complete_client_prints_nothing(self):
+        self.client("claude", json.dumps({"mcpServers": {
+            "fetch": {}, "grafana": {"url": "http://s/mcp"}}}))
+        self.assertEqual(self.run_sync(True), (0, ""))
+
+
+class EnvSecretsTest(unittest.TestCase):
+
+    def test_reads_assignments_and_skips_comments_and_blank_lines(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".env") as env:
+            env.write("# A=comment\n\nTOKEN=a=b\nEMPTY=\n")
+            env.flush()
+            self.assertEqual(mcp_sync._env_secrets(env.name),
+                             {"TOKEN": "a=b", "EMPTY": ""})
+
+
 class MainTest(unittest.TestCase):
 
     def test_check_runs_on_the_manifest_and_returns_its_status(self):
@@ -335,6 +588,46 @@ class MainTest(unittest.TestCase):
             with mock.patch.object(mcp_sync, "_MANIFEST", path):
                 with self.assertRaisesRegex(ValueError, "servers map"):
                     mcp_sync.main(["mcp_sync.py", "check"])
+
+    def test_sync_with_apply_writes_the_missing_servers(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            manifest = copy.deepcopy(MANIFEST)
+            del manifest["clients"]["everything"]
+            client = os.path.join(temp_dir, "b")
+            manifest["clients"]["wrapper"]["path"] = client
+            with open(client, "w") as out:
+                out.write("{}")
+            path = os.path.join(temp_dir, "manifest.yaml")
+            with open(path, "w") as out:
+                yaml.safe_dump(manifest, out)
+            with mock.patch.object(mcp_sync, "_MANIFEST", path), \
+                    mock.patch.object(mcp_sync, "_env_secrets",
+                                      return_value={}), \
+                    mock.patch("sys.stdout", new_callable=io.StringIO):
+                self.assertEqual(
+                    mcp_sync.main(["mcp_sync.py", "sync", "--apply"]), 0)
+            with open(client) as config:
+                self.assertIn("fetch", json.load(config)["mcpServers"])
+
+    def test_sync_without_apply_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            manifest = copy.deepcopy(MANIFEST)
+            del manifest["clients"]["everything"]
+            client = os.path.join(temp_dir, "b")
+            manifest["clients"]["wrapper"]["path"] = client
+            with open(client, "w") as out:
+                out.write("{}")
+            path = os.path.join(temp_dir, "manifest.yaml")
+            with open(path, "w") as out:
+                yaml.safe_dump(manifest, out)
+            with mock.patch.object(mcp_sync, "_MANIFEST", path), \
+                    mock.patch.object(mcp_sync, "_env_secrets",
+                                      return_value={}), \
+                    mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                self.assertEqual(mcp_sync.main(["mcp_sync.py", "sync"]), 0)
+            with open(client) as config:
+                self.assertEqual(config.read(), "{}")
+        self.assertEqual(out.getvalue(), "wrapper: would add fetch\n")
 
     def test_other_arguments_print_the_usage_and_return_2(self):
         with mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:

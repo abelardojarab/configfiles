@@ -11,17 +11,37 @@ names and URLs, never headers or environment values, which hold tokens.
 
 Run from anywhere: `python3 stack/mcp-groups/mcp_sync.py check`. Exits 1
 when any client drifts or a file is missing, 0 when all match.
+
+`mcp_sync.py sync` adds the servers a client lacks, built from the
+manifest and the client's secrets style. It prints what it would add;
+`sync --apply` writes, keeping a timestamped backup of each file it
+changes. It never changes an entry a file already has, prints no secret,
+and exits 1 when a file is missing or a server is left to add by hand.
 """
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
+import time
 
 import yaml
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _MANIFEST = os.path.join(_HERE, "manifest.yaml")
-_USAGE = "usage: mcp_sync.py check"
+_USAGE = "usage: mcp_sync.py check | sync [--apply]"
+_ENV_FILE = os.path.join(_HERE, os.pardir, ".env")
+# Host scripts that read a secret from stack/.env when a server starts:
+# bearer VAR (an Authorization header), with-env VAR... -- command (a stdio
+# server's environment), and <server> for a server with its own headers.
+_HELPERS = os.path.expanduser("~/.claude/mcp-helpers")
+_SECRET = re.compile(r"\$\{(\w+)\}")
+# The secrets styles `sync` can write in each format (see manifest.yaml).
+_WRITERS = {
+    "claude": ("inline", "helper"),
+    "vscode": ("inline",),
+}
 # Codex keeps one [mcp_servers.<name>] table per server, the name bare or
 # quoted; deeper tables such as [mcp_servers.<name>.env] are not servers.
 _TOML_HEADER = re.compile(r"^\[\[?[^\[\]]+\]\]?\s*(?:#.*)?$")
@@ -33,6 +53,7 @@ _SERVER_KEYS = {"claude": "mcpServers", "vscode": "servers",
                 "opencode": "mcp", "hermes": "mcp_servers"}
 _FORMATS = frozenset(_SERVER_KEYS) | {"codex"}
 _BRACKETS = {"[": 1, "]": -1}
+_UNSET = object()  # a client field the manifest leaves out
 
 
 def _check_value(where, value):
@@ -107,6 +128,24 @@ def validate(manifest):
             raise ValueError("client %s has an unknown network" % name)
         if client.get("format") not in _FORMATS:
             raise ValueError("client %s has an unknown format" % name)
+        styles = _WRITERS.get(client["format"])
+        if styles is None and client.get("secrets") is not None:
+            raise ValueError("client %s: format %s has no writer; omit"
+                             " secrets" % (name, client["format"]))
+        if styles is not None and client.get("secrets") not in styles:
+            raise ValueError("client %s needs secrets: one of %s"
+                             % (name, ", ".join(styles)))
+        if client.get("secrets") == "helper" and client["network"] != "host":
+            raise ValueError("client %s: helpers run on the host only" % name)
+        cache = client.get("npm_cache", _UNSET)
+        if cache is not _UNSET and (client["network"] != "host"
+                                    or client["format"] not in _WRITERS):
+            raise ValueError("client %s: npm_cache is for a host client"
+                             " sync writes" % name)
+        if cache is not _UNSET and (not isinstance(cache, str)
+                                    or not os.path.isabs(cache)):
+            raise ValueError("client %s: npm_cache needs an absolute path"
+                             % name)
 
 
 def resolve(value, network):
@@ -238,14 +277,226 @@ def check(manifest):
     return status
 
 
+def _secret(name, secrets):
+    """Returns VAR's stack/.env value; raises ValueError if unset or empty."""
+    value = secrets.get(name)
+    if not value:
+        raise ValueError("%s is not set in stack/.env" % name)
+    return value
+
+
+def _render(text, secrets):
+    """Returns text with each ${VAR} replaced by VAR's value.
+
+    Raises ValueError for a VAR unset or empty in stack/.env.
+    """
+    return _SECRET.sub(lambda match: _secret(match.group(1), secrets), text)
+
+
+def _split(mapping, network):
+    """Returns the (plain, secret) halves of a headers or env map, resolved."""
+    plain, secret = {}, {}
+    for key, value in (mapping or {}).items():
+        value = resolve(value, network)
+        (secret if _SECRET.search(value) else plain)[key] = value
+    return plain, secret
+
+
+def _helper_header(server, secret):
+    """Returns (command, sends_all): the headersHelper for secret headers.
+
+    A server with its own script in _HELPERS gets that script, which sends
+    all its headers (sends_all True); one secret `Authorization: Bearer
+    ${VAR}` gets `bearer VAR`, which sends that header only. Raises
+    ValueError for any other secret headers, which need a new script.
+    """
+    own = os.path.join(_HELPERS, server)
+    if os.path.exists(own):
+        return own, True
+    bearer = re.fullmatch(r"Bearer \$\{(\w+)\}",
+                          secret.get("Authorization", ""))
+    if len(secret) == 1 and bearer:
+        return "%s/bearer %s" % (_HELPERS, bearer.group(1)), False
+    raise ValueError("%s: no helper sends %s; add %s"
+                     % (server, ", ".join(sorted(secret)), own))
+
+
+def _build_entry(server, spec, client, secrets):
+    """Returns the entry a client gets for a server, in a neutral form.
+
+    An HTTP entry has url and headers, plus secret_headers (each value
+    still holding its ${VAR}) when the client's helpers send them; a stdio
+    entry has command, args and env. Both have timeout, None when the
+    manifest sets none. Raises ValueError when a secret written into the
+    file is unset or empty, or a stdio server's secret cannot pass through
+    with-env.
+    """
+    style, network = client["secrets"], client["network"]
+    entry = {"timeout": spec.get("timeout")}
+    if "url" in spec:
+        plain, secret = _split(spec.get("headers"), network)
+        entry.update(url=resolve(spec["url"], network), headers=plain)
+        if style == "helper" and secret:
+            entry["secret_headers"] = secret
+        else:
+            entry["headers"].update(
+                (key, _render(value, secrets))
+                for key, value in secret.items())
+        return entry
+    plain, secret = _split(spec.get("env"), network)
+    command, args = spec["command"], list(spec.get("args") or [])
+    env = {}
+    cache = client.get("npm_cache")
+    if command == "npx" and cache:
+        env["NPM_CONFIG_CACHE"] = cache
+    env.update(plain)
+    if style == "helper" and secret:
+        # with-env exports each VAR under its own name.
+        for key, value in secret.items():
+            if value != "${%s}" % key:
+                raise ValueError("%s: with-env cannot set %s to %s"
+                                 % (server, key, value))
+        args = sorted(secret) + ["--", command] + args
+        command = os.path.join(_HELPERS, "with-env")
+    else:
+        env.update((key, _render(value, secrets))
+                   for key, value in secret.items())
+    entry.update(command=command, args=args, env=env)
+    return entry
+
+
+def _json_entry(server, entry):
+    """Returns a Claude or VS Code mcp.json entry for a neutral entry.
+
+    Raises ValueError for secret headers no helper in _HELPERS sends.
+    """
+    if "url" in entry:
+        out = {"type": "http", "url": entry["url"]}
+        headers = dict(entry["headers"])
+        secret_headers = entry.get("secret_headers")
+        if secret_headers:
+            out["headersHelper"], sends_all = _helper_header(
+                server, secret_headers)
+            if sends_all:
+                headers = {}
+        if headers:
+            out["headers"] = headers
+        return out
+    out = {"type": "stdio", "command": entry["command"], "args": entry["args"]}
+    if entry["env"]:
+        out["env"] = entry["env"]
+    return out
+
+
+# How each JSON format writes a neutral entry.
+_JSON_SHAPES = {
+    "claude": _json_entry,
+    "vscode": _json_entry,
+}
+
+
+def _add_entries(client_format, text, entries):
+    """Returns the client file's text with entries added.
+
+    Raises ValueError for a JSON file that does not parse or for secret
+    headers no helper sends.
+
+    A JSON file keeps its indent and final newline.
+    """
+    match = re.match(r'\{\n( +)"', text)
+    data = json.loads(text)
+    servers = data.setdefault(_SERVER_KEYS[client_format], {})
+    shape = _JSON_SHAPES[client_format]
+    for server, entry in entries.items():
+        servers[server] = shape(server, entry)
+    out = json.dumps(data, indent=len(match.group(1)) if match else 2)
+    return out + "\n" if text.endswith("\n") else out
+
+
+def _write(path, text):
+    """Saves a timestamped copy of path, then replaces it with text.
+
+    The text goes to a temporary file beside path first, removed if the
+    write fails, as it may hold secrets. Returns the copy's path.
+    """
+    backup = "%s.bak-mcp-sync-%s" % (path, time.strftime("%Y%m%d-%H%M%S"))
+    shutil.copy2(path, backup)
+    descriptor, temp_path = tempfile.mkstemp(dir=os.path.dirname(path))
+    try:
+        with os.fdopen(descriptor, "w") as out:
+            out.write(text)
+        shutil.copymode(path, temp_path)
+        os.replace(temp_path, path)
+    except BaseException:
+        os.unlink(temp_path)
+        raise
+    return backup
+
+
+def sync(manifest, secrets, apply):
+    """Adds to each client the servers its groups lack; prints each step.
+
+    Only adds: an entry already in a file is never changed. A format with
+    no writer gets an "add by hand" line. Every file's new text is built
+    before any is written, so a server that cannot be built (ValueError:
+    an unset secret, a secret no helper sends) stops the run with no file
+    changed. Without apply nothing is written. Returns 1 if a file is
+    missing or a server is left to add by hand, else 0.
+    """
+    status, writes = 0, []
+    for name, client in manifest["clients"].items():
+        path = os.path.expanduser(client["path"])
+        try:
+            with open(path) as config:
+                text = config.read()
+        except FileNotFoundError:
+            print("%s: no file %s" % (name, path))
+            status = 1
+            continue
+        missing = sorted(_expected_servers(manifest, client)
+                         - set(parse_servers(client["format"], text)))
+        if not missing:
+            continue
+        if client["format"] not in _WRITERS:
+            print("%s: add by hand: %s" % (name, ", ".join(missing)))
+            status = 1
+            continue
+        entries = {server: _build_entry(server, manifest["servers"][server],
+                                       client, secrets)
+                   for server in missing}
+        writes.append((name, path, missing,
+                       _add_entries(client["format"], text, entries)))
+    for name, path, missing, text in writes:
+        if not apply:
+            print("%s: would add %s" % (name, ", ".join(missing)))
+        else:
+            backup = _write(path, text)
+            print("%s: added %s (backup %s)"
+                  % (name, ", ".join(missing), backup))
+    return status
+
+
+def _env_secrets(path=_ENV_FILE):
+    """Returns {VAR: value} for each VAR=value line of stack/.env."""
+    secrets = {}
+    with open(path) as env:
+        for line in env:
+            name, sep, value = line.strip().partition("=")
+            if sep and not name.startswith("#"):
+                secrets[name] = value
+    return secrets
+
+
 def main(argv):
     args = argv[1:]
-    if args not in (["check"],):
+    if args not in (["check"], ["sync"], ["sync", "--apply"]):
         print(_USAGE, file=sys.stderr)
         return 2
     with open(_MANIFEST) as source:
         manifest = yaml.safe_load(source)
     validate(manifest)
+    if args != ["check"]:
+        return sync(manifest, _env_secrets(), apply="--apply" in args)
     return check(manifest)
 
 
