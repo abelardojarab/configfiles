@@ -1521,6 +1521,11 @@ services:
   # Mineflayer 4.39 only speaks up to MC 26.1 while the server runs 26.2,
   # so the bots connect through ViaProxy (below) instead of downgrading the
   # server, which would re-break Geyser's backend protocol match.
+  #
+  # It also guards the player name BotBuilder, an operator kept for the
+  # Minecraft MCP: bots.js kicks a BotBuilder that logs in other than
+  # through ViaProxy. The server is in offline mode, so while ai-bots is
+  # stopped or restarting nothing checks that name.
   ai-bots:
     image: node:22-alpine
     container_name: ai-bots
@@ -1540,6 +1545,10 @@ services:
       - ~/containers/ai-bots:/app
       - ~/containers/villager-bridge/secrets.js:/secrets/secrets.js:ro
       - ~/containers/minecraft-java/world/datapacks/villagerai/data/villagerai/function:/blueprints:ro
+      # The server log, read-only, for the BotBuilder check above. It
+      # needs log-ips=true in server.properties; without addresses the
+      # check kicks every BotBuilder login.
+      - ~/containers/minecraft-java/logs:/mclogs:ro
 
   # ViaProxy: protocol translator for the ai-bots (26.1 client -> 26.2
   # server), on the docker network, and for Geyser on 127.0.0.1:25568
