@@ -320,6 +320,8 @@ services:
       - MAIL_MCP_TOKEN=${MAIL_MCP_TOKEN:-}
       # Bearer token for code-mcp on the host (librechat.yaml's code).
       - CODE_MCP_TOKEN=${CODE_MCP_TOKEN:-}
+      # Bearer token for minecraft-mcp (librechat.yaml's minecraft).
+      - MINECRAFT_MCP_TOKEN=${MINECRAFT_MCP_TOKEN:-}
       - AVIATION_STACK_API_KEY=${AVIATION_STACK_API_KEY}
       - BRAVE_API_KEY=${BRAVE_API_KEY}
       - RAG_API_URL=http://rag_api:8000
@@ -1550,9 +1552,38 @@ services:
       # check kicks every BotBuilder login.
       - ~/containers/minecraft-java/logs:/mclogs:ro
 
-  # ViaProxy: protocol translator for the ai-bots (26.1 client -> 26.2
-  # server), on the docker network, and for Geyser on 127.0.0.1:25568
-  # (see ports). Official release jar from github.com/ViaVersion/ViaProxy.
+  minecraft-mcp:
+    # A mineflayer player, BotBuilder, in the family Minecraft server,
+    # for the agents of the minecraft group: move, look, dig, place,
+    # craft, smelt and chat. yuniko-software/minecraft-mcp-server
+    # pinned and patched in ~/containers/minecraft-mcp (README there;
+    # build the image there): HTTP mode with the bearer token
+    # MINECRAFT_MCP_TOKEN, and mineflayer 4.39 speaking 26.1 through
+    # ViaProxy, as ai-bots does.
+    # Its rights in the game come from the server's ops.json (level 2:
+    # /time, /tp, /fill and the like, not /op, /kick or /stop).
+    # Only ai-bots, while it runs, keeps others from using the name
+    # (see ai-bots).
+    image: minecraft-mcp:local
+    container_name: minecraft-mcp
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:18111:8080"
+    environment:
+      - MCP_HTTP_PORT=8080
+      - MINECRAFT_MCP_TOKEN=${MINECRAFT_MCP_TOKEN:-}
+    command: ["--host", "viaproxy", "--port", "25568",
+              "--username", "BotBuilder", "--mc-version", "26.1"]
+
+  # ViaProxy: protocol translator for the ai-bots and minecraft-mcp (26.1
+  # client -> 26.2 server), on the docker network, and for Geyser on
+  # 127.0.0.1:25568 (see ports). Official release jar from
+  # github.com/ViaVersion/ViaProxy.
   viaproxy:
     image: eclipse-temurin:21-jre
     container_name: viaproxy
