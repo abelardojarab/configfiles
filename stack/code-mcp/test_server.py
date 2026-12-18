@@ -112,6 +112,21 @@ class CodeTest(unittest.TestCase):
         kwargs["stderr"].write(err.encode())
         return _FakeChild(out.encode(), code)
 
+    # Links show "name -> target" and plain directories their name
+    # alone; hidden directories, broken links and the index files are
+    # left out. Nothing is run.
+    def test_list_trees_names_trees_skips_the_rest_and_runs_nothing(self):
+        (self.root / "plain").mkdir()
+        (self.root / "gone").symlink_to(self.root / "missing")
+        self.assertEqual(server.list_trees(),
+                         f"plain\ntree -> {self.root.parent / 'src'}")
+        self.assertEqual(self.calls, [])
+
+    # A root holding only the index files and hidden directories.
+    def test_list_trees_without_trees_says_so(self):
+        (self.root / "tree").unlink()
+        self.assertEqual(server.list_trees(), "No trees.")
+
     # Only paths inside one of the root's trees pass.
     def test_resolve_rejects_paths_outside_the_trees(self):
         for path in ("", "/etc/passwd", "//etc/passwd",

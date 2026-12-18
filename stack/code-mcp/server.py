@@ -25,6 +25,7 @@ the server reads that token from the file CODE_MCP_ENV_FILE names
 Paths in and out are relative to ~/.gtags, as global prints them:
 the link's name, then the path inside its tree.
 
+- list_trees names the trees and where each link points.
 - find_definition, find_references, find_files and list_definitions
   run global over the index.
 - grep_code runs ripgrep through the links, so it also sees files the
@@ -98,9 +99,10 @@ mcp = MCPServer(
     instructions=(
         "The user's source trees (cruise, embedded-linux, nvcpu scratch "
         "and more), indexed with GNU Global and refreshed nightly. Paths "
-        "are relative to the index root. Start with find_definition, "
-        "find_files or grep_code (which needs a tree or directory), then "
-        "read_file or enclosing_definition on what they return."),
+        "are relative to the index root and start with a tree's name; "
+        "list_trees names them. Start with find_definition, find_files "
+        "or grep_code (which needs a tree or directory), then read_file "
+        "or enclosing_definition on what they return."),
 )
 
 
@@ -281,6 +283,20 @@ def _global(*args, limit):
 
 
 _READS = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+
+
+@mcp.tool(annotations=_READS)
+def list_trees() -> str:
+    """Return each indexed tree, one per line, as name -> link target.
+
+    Every path the other tools take or return starts with one of these
+    names. A tree that is a directory rather than a link has no target.
+    A link whose target is missing is left out, as it holds no files.
+    Returns "No trees." when there is none.
+    """
+    return "\n".join(
+        f"{tree.name} -> {os.readlink(tree)}" if tree.is_symlink()
+        else tree.name for tree in _trees()) or "No trees."
 
 
 @mcp.tool(annotations=_READS)
