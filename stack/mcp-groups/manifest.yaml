@@ -1,0 +1,235 @@
+# The MCP servers every client loads, by group. mcp_sync.py reads this file;
+# a server is added here first, then to the clients that `check` names.
+#
+# A role loads whole groups, never single servers: orchestrators and light
+# wrappers load web-info and local and reach the rest through the repos-ci,
+# ops and mail subagents; setups that defer MCP tools load every group.
+
+groups:
+  web-info: [fetch, search, brave-search, context7, firecrawl, stocks,
+             weather, flights]
+  local: [filesystem, office, drawio, jupyter, code, aider-gemini,
+          aider-opus, aider-copilot]
+  repos-ci: [github, gitlab, jenkins]
+  ops: [grafana, homeassistant, kubernetes, slurm, zabbix, portainer,
+        elasticsearch, mlflow, minio]
+  mail: [mail]
+  minecraft: [minecraft]
+
+
+# Every server, as a new client entry gets it. An HTTP server has a `url`
+# and may send `headers`; a stdio server has a `command`, `args` and `env`.
+# `timeout` is the longest a tool call may take, in seconds. A value that
+# differs by network maps `host` (the host and host-network containers such
+# as Hermes) and `stack` (containers on the stack's docker network, such as
+# code-server) to its form there. `${VAR}` stands for VAR in stack/.env.
+# `check` compares only the server names and URLs; the rest is the shape
+# of a new entry, so an existing entry may differ.
+servers:
+  # web-info
+  fetch:
+    command: uvx
+    args: [mcp-server-fetch]
+  search:
+    command: npx
+    args: [-y, mcp-searxng]
+    env:
+      SEARXNG_URL: {host: "http://127.0.0.1:8081",
+                    stack: "http://searxng:8080"}
+      SEARXNG_LITE_TOOLS: "true"
+  brave-search:
+    command: npx
+    args: [-y, "@modelcontextprotocol/server-brave-search"]
+    env: {BRAVE_API_KEY: "${BRAVE_API_KEY}"}
+  context7:
+    command: npx
+    args: [-y, "@upstash/context7-mcp"]
+  firecrawl:
+    command: npx
+    args: [-y, firecrawl-mcp@3.14.0]
+    env:
+      FIRECRAWL_API_URL: {host: "http://127.0.0.1:3092",
+                          stack: "http://firecrawl-api:3002"}
+      # The self-hosted firecrawl checks no key; the client wants one set.
+      FIRECRAWL_API_KEY: not-needed
+  stocks:
+    command: npx
+    args: [-y, -p, yahoo-finance2, yahoo-finance-mcp, --tools,
+           "quote,historical,chart,search,quoteSummary,trendingSymbols"]
+  weather:
+    command: npx
+    args: [-y, "@dangahagan/weather-mcp"]
+  flights:
+    command: uvx
+    args: [--with, "mcp[cli]<2", aviationstack-mcp]
+    env: {AVIATION_STACK_API_KEY: "${AVIATION_STACK_API_KEY}"}
+
+  # local
+  filesystem:
+    command: npx
+    args: [-y, "@modelcontextprotocol/server-filesystem",
+           /home/abelardojara/workspace]
+  office:
+    url: {host: "http://127.0.0.1:8095/mcp",
+          stack: "http://office-mcp:8000/mcp"}
+    timeout: 300
+  drawio:
+    url: {host: "http://127.0.0.1:18105/mcp",
+          stack: "http://drawio-mcp:3001/mcp"}
+  jupyter:
+    url: {host: "http://172.17.0.1:18106/mcp",
+          stack: "http://host.docker.internal:18106/mcp"}
+    headers: {Authorization: "Bearer ${OPS_JUPYTER_MCP_TOKEN}"}
+    timeout: 300
+  code:
+    url: {host: "http://172.17.0.1:18110/mcp",
+          stack: "http://host.docker.internal:18110/mcp"}
+    headers: {Authorization: "Bearer ${CODE_MCP_TOKEN}"}
+    # grep_code over every tree can take up to 120s.
+    timeout: 180
+  # aider gets 900s, plus up to 300s waiting for another run.
+  aider-gemini:
+    command: uv
+    args: &aider
+      [run, --quiet, --python, "3.12", --script,
+       /home/abelardojara/workspace/configfiles/stack/aider-mcp/server.py]
+    timeout: 1260
+  aider-opus:
+    command: uv
+    args: *aider
+    env: {AIDER_MCP_MODEL: opus}
+    timeout: 1260
+  aider-copilot:
+    command: uv
+    args: *aider
+    env: {AIDER_MCP_MODEL: copilot}
+    timeout: 1260
+
+  # repos-ci
+  github:
+    url: "https://api.githubcopilot.com/mcp/"
+    headers:
+      Authorization: "Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}"
+      X-MCP-Readonly: "true"
+      X-MCP-Toolsets: "default,repos,issues,pull_requests,users"
+    timeout: 120
+  gitlab:
+    url: {host: "http://127.0.0.1:18107/mcp",
+          stack: "http://gitlab-mcp:3002/mcp"}
+    headers: {Authorization: "Bearer ${GITLAB_MCP_TOKEN}"}
+    timeout: 120
+  jenkins:
+    url: {host: "http://127.0.0.1:18108/mcp",
+          stack: "http://jenkins-mcp:9887/mcp"}
+    # The server holds no credentials: each client sends a Jenkins login.
+    headers: {x-jenkins-username: abelardojara,
+              x-jenkins-password: "${JENKINS_MCP_TOKEN}"}
+    timeout: 120
+
+  # ops
+  grafana:
+    url: {host: "http://127.0.0.1:18102/mcp",
+          stack: "http://grafana-mcp:8000/mcp"}
+  homeassistant:
+    url: {host: "http://127.0.0.1:8123/api/mcp",
+          stack: "http://host.docker.internal:8123/api/mcp"}
+    headers: {Authorization: "Bearer ${HA_MCP_TOKEN}"}
+  kubernetes:
+    url: {host: "http://127.0.0.1:18103/mcp",
+          stack: "http://k8s-mcp:8080/mcp"}
+  slurm:
+    url: {host: "http://172.17.0.1:18101/mcp",
+          stack: "http://host.docker.internal:18101/mcp"}
+  zabbix:
+    url: {host: "http://172.17.0.1:18100/servers/zabbix/mcp",
+          stack: "http://host.docker.internal:18100/servers/zabbix/mcp"}
+  portainer:
+    url: {host: "http://172.17.0.1:18100/servers/portainer/mcp",
+          stack: "http://host.docker.internal:18100/servers/portainer/mcp"}
+  elasticsearch:
+    url: {host: "http://172.17.0.1:18100/servers/elasticsearch/mcp",
+          stack: "http://host.docker.internal:18100/servers/elasticsearch/mcp"}
+  mlflow:
+    url: {host: "http://172.17.0.1:18100/servers/mlflow/mcp",
+          stack: "http://host.docker.internal:18100/servers/mlflow/mcp"}
+  minio:
+    url: {host: "http://127.0.0.1:18104/mcp",
+          stack: "http://minio-mcp:8080/mcp"}
+
+  # mail
+  mail:
+    url: {host: "http://172.17.0.1:18109/mcp",
+          stack: "http://host.docker.internal:18109/mcp"}
+    headers: {Authorization: "Bearer ${MAIL_MCP_TOKEN}"}
+    # fetch_mail waits up to 600s for the mail sync.
+    timeout: 660
+
+  # minecraft
+  minecraft:
+    url: {host: "http://127.0.0.1:18111/mcp",
+          stack: "http://minecraft-mcp:8080/mcp"}
+    headers: {Authorization: "Bearer ${MINECRAFT_MCP_TOKEN}"}
+    timeout: 180
+
+# Each client's config file (on the host), its format, its network and the
+# groups it loads; `all` means every group. code-server's files are on the
+# host under ~/containers/code-server/config, Hermes's under ~/.hermes.
+
+clients:
+  claude-host:
+    path: ~/.claude.json
+    format: claude
+    network: host
+    groups: all
+  claude-wrappers:
+    path: ~/.claude/local-mcp-servers.json
+    format: claude
+    network: host
+    groups: [web-info, local]
+  claude-orchestrators:
+    path: ~/.claude/local-mcp-servers-orchestrator.json
+    format: claude
+    network: host
+    groups: [web-info, local]
+  codex-host:
+    path: ~/.codex/config.toml
+    format: codex
+    network: host
+    groups: all
+  vscode-host:
+    path: ~/.config/Code/User/mcp.json
+    format: vscode
+    network: host
+    groups: all
+  opencode-host:
+    path: ~/.config/opencode/opencode.json
+    format: opencode
+    network: host
+    groups: all
+  hermes:
+    {path: ~/.hermes/config.yaml, format: hermes, network: host, groups: all}
+  claude-hermes:
+    path: ~/.hermes/home/.claude.json
+    format: claude
+    network: host
+    groups: all
+  codex-hermes:
+    path: ~/.hermes/home/.codex/config.toml
+    format: codex
+    network: host
+    groups: all
+  claude-code-server:
+    path: ~/containers/code-server/config/.claude.json
+    format: claude
+    network: stack
+    groups: all
+  codex-code-server:
+    path: ~/containers/code-server/config/.codex/config.toml
+    format: codex
+    network: stack
+    groups: all
+  vscode-code-server:
+    path: ~/containers/code-server/config/data/User/mcp.json
+    format: vscode
+    network: stack
+    groups: all
