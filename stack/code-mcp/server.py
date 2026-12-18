@@ -28,7 +28,8 @@ the link's name, then the path inside its tree.
 - find_definition, find_references, find_files and list_definitions
   run global over the index.
 - grep_code runs ripgrep through the links, so it also sees files the
-  index skips (Python, Verilog, build files).
+  index skips (build files, docs, languages dotfiles/gtags.conf does not
+  map).
 - read_file returns numbered lines of one file.
 - enclosing_definition parses a file with tree-sitter and returns the
   function or type around a line.
@@ -127,6 +128,19 @@ def _read_lines(stream, keep):
     return kept, total
 
 
+def _child_env():
+    """Return this process's environment with /usr/bin first in PATH.
+
+    global -f re-parses an indexed file. For the languages
+    dotfiles/gtags.conf hands to Pygments, the Pygments script runs the
+    first python3 in PATH, and that python3 needs the pygments module.
+    uv puts its own environment's bin first in PATH, and its python3
+    lacks pygments; /usr/bin/python3 has it, so /usr/bin goes first.
+    """
+    path = os.environ.get("PATH", "")
+    return {**os.environ, "PATH": f"/usr/bin:{path}" if path else "/usr/bin"}
+
+
 def _run(argv, cwd, keep, ok=(0,)):
     """_run_one under _RUNS; raises ToolError if no slot frees in time."""
     if not _RUNS.acquire(timeout=_TIMEOUT):
@@ -150,8 +164,8 @@ def _run_one(argv, cwd, keep, ok):
     expired = threading.Event()
     # A session of its own, so a timeout kills every process argv starts.
     with tempfile.TemporaryFile() as errors, subprocess.Popen(
-            argv, cwd=cwd, stdout=subprocess.PIPE, stderr=errors,
-            start_new_session=True) as child:
+            argv, cwd=cwd, env=_child_env(), stdout=subprocess.PIPE,
+            stderr=errors, start_new_session=True) as child:
         def expire():
             expired.set()
             try:

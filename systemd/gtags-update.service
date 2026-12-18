@@ -8,7 +8,11 @@ Type=oneshot
 # holds links to the source trees and one index over them; gtags -i
 # re-parses only the files that changed since the last run, and adds the
 # trees of links added since.
-Environment=GTAGSLABEL=ctags
+# Parsers per language: dotfiles/gtags.conf. Its Pygments parser runs
+# the python3 first in PATH; /usr/bin's has pygments.
+Environment=PATH=/usr/bin:/bin
+Environment=GTAGSCONF=%h/workspace/configfiles/dotfiles/gtags.conf
+Environment=GTAGSLABEL=native-pygments
 WorkingDirectory=%h/.gtags
 # The shell helpers (gti, ggrep, ...) and any service reading the index
 # can query it at any hour, and an update can run for hours, so this

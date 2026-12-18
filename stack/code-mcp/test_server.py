@@ -412,6 +412,20 @@ class RunTest(unittest.TestCase):
                          (["a"], 1))
         self.assertEqual(self.run_sh("echo warn >&2; echo a"), (["a"], 1))
 
+    # global's Pygments parser runs the first python3 in PATH, which
+    # must be /usr/bin's even when another (uv's) comes first here.
+    def test_commands_find_usr_bin_python3_first(self):
+        with tempfile.TemporaryDirectory() as venv_bin:
+            fake = pathlib.Path(venv_bin, "python3")
+            fake.write_text("#!/bin/sh\n")
+            fake.chmod(0o755)
+            with mock.patch.dict(server.os.environ,
+                                 PATH=f"{venv_bin}:/usr/bin:/bin"):
+                self.assertEqual(self.run_sh("command -v python3"),
+                                 (["/usr/bin/python3"], 1))
+        with mock.patch.dict(server.os.environ, PATH=""):
+            self.assertEqual(server._child_env()["PATH"], "/usr/bin")
+
     # The whole process group is killed, so a child still holding
     # stdout open (sleep here) cannot keep the read waiting.
     def test_a_run_past_the_timeout_is_killed(self):

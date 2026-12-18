@@ -53,8 +53,19 @@ _bat_preview_highlight() {
 # Single directory for both code symlinks and GTAGS database
 export GTAGSROOT="$HOME/.gtags"
 
-# Use exuberant-ctags parser
-export GTAGSLABEL=ctags
+# Parsers: Global's built-in one for C, C++ and the like, Pygments for
+# Python, Go, shell and the others listed in gtags.conf, which sits next
+# to this file. Pygments needs /usr/bin/python3, so _gtags_run puts
+# /usr/bin first.
+GTAGSCONF="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/gtags.conf"
+export GTAGSCONF
+export GTAGSLABEL=native-pygments
+
+# Run gtags or global -u in GTAGSROOT with /usr/bin's python3 first in
+# PATH: the Pygments parser's script runs the first python3 in PATH.
+_gtags_run() {
+    (cd "$GTAGSROOT" && PATH="/usr/bin:$PATH" "$@")
+}
 
 # Initialize ~/.gtags directory and GTAGS database
 _gtags_init() {
@@ -71,7 +82,7 @@ _gtags_init() {
             return 1
         fi
         echo "Generating GTAGS in $GTAGSROOT (this may take a while)..."
-        (cd "$GTAGSROOT" && gtags --gtagslabel=ctags)
+        _gtags_run gtags
         echo "✓ GTAGS created successfully!"
     fi
 }
@@ -85,10 +96,10 @@ gupdate() {
 
     if [ ! -f "$GTAGSROOT/GTAGS" ]; then
         echo "Generating initial GTAGS..."
-        (cd "$GTAGSROOT" && gtags -c --gtagslabel=ctags)
+        _gtags_run gtags -c
     else
         echo "Updating GTAGS..."
-        (cd "$GTAGSROOT" && global -u)
+        _gtags_run global -u
     fi
     echo "✓ GTAGS updated!"
 }
@@ -97,7 +108,7 @@ gupdate() {
 gregenerate() {
     echo "Regenerating GTAGS from scratch..."
     rm -f "$GTAGSROOT/GTAGS" "$GTAGSROOT/GRTAGS" "$GTAGSROOT/GPATH"
-    (cd "$GTAGSROOT" && gtags -c --gtagslabel=ctags)
+    _gtags_run gtags -c
     echo "✓ Done!"
 }
 

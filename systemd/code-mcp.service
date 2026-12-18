@@ -11,6 +11,11 @@ Environment=PORT=18110
 # itself, as Docker Compose does for LibreChat, so the rest of that
 # file stays out of this process's environment.
 Environment=CODE_MCP_ENV_FILE=%h/workspace/configfiles/stack/.env
+# list_definitions runs global -f, which parses the file again: a file
+# outside the built-in parser's languages needs the index's parsers,
+# dotfiles/gtags.conf. server.py puts /usr/bin's python3 first for them.
+Environment=GTAGSCONF=%h/workspace/configfiles/dotfiles/gtags.conf
+Environment=GTAGSLABEL=native-pygments
 ExecStart=%h/.local/bin/uv run --quiet --python 3.12 --script %h/workspace/configfiles/stack/code-mcp/server.py
 # Its searches read the same trees as gtags-update.service, but for an
 # agent waiting on the answer: below interactive work and GPU jobs, yet
