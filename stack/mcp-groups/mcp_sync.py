@@ -437,15 +437,18 @@ def _json_entry(server, entry):
 
 def _opencode_entry(_server, entry):
     """Returns an opencode.json mcp entry for a neutral entry."""
-    if "url" in entry:
-        out = {"type": "remote", "url": entry["url"], "enabled": True}
-        if entry["headers"]:
-            out.update(oauth=False, headers=entry["headers"])
+    url = entry.get("url")
+    if url is not None:
+        out = {"type": "remote", "url": url, "enabled": True}
+        headers = entry["headers"]
+        if headers:
+            out.update(oauth=False, headers=headers)
         return out
     out = {"type": "local", "command": [entry["command"]] + entry["args"],
            "enabled": True}
-    if entry["env"]:
-        out["environment"] = entry["env"]
+    env = entry["env"]
+    if env:
+        out["environment"] = env
     return out
 
 
@@ -463,8 +466,9 @@ def _gate_opencode(data, server, group):
     key, placed = server + "_*", False
     data.setdefault("tools", {})[key] = False
     for name, agent in data.get("agent", {}).items():
-        if "tools" in agent:
-            agent["tools"][key] = name == group
+        tools = agent.get("tools")
+        if tools is not None:
+            tools[key] = name == group
             placed = placed or name == group
     return placed
 
