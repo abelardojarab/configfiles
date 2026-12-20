@@ -115,6 +115,11 @@ def validate(manifest):
                 and all(isinstance(arg, str) and arg for arg in args)):
             raise ValueError("server %s args needs a list of non-empty"
                              " strings" % server)
+        timeout = spec.get("timeout", 1)
+        if (isinstance(timeout, bool) or not isinstance(timeout, int)
+                or timeout <= 0):
+            raise ValueError("server %s timeout needs a positive whole"
+                             " number of seconds" % server)
         for field in ("env", "headers"):
             mapping = spec.get(field, {})
             if not isinstance(mapping, dict):

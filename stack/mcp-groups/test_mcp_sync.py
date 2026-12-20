@@ -104,7 +104,15 @@ class ValidateTest(unittest.TestCase):
                                                        "stack": "b"}]},
                  "args needs a list of non-empty strings"),
                 ("fetch", {"command": "npx", "args": [""]},
-                 "args needs a list of non-empty strings")):
+                 "args needs a list of non-empty strings"),
+                ("fetch", {"command": "npx", "timeout": "60"},
+                 "timeout needs a positive whole number"),
+                ("fetch", {"command": "npx", "timeout": 0},
+                 "timeout needs a positive whole number"),
+                ("fetch", {"command": "npx", "timeout": True},
+                 "timeout needs a positive whole number"),
+                ("fetch", {"command": "npx", "timeout": None},
+                 "timeout needs a positive whole number")):
             servers = dict(MANIFEST["servers"], **{server: spec})
             with self.subTest(spec=spec):
                 with self.assertRaisesRegex(ValueError, message):
