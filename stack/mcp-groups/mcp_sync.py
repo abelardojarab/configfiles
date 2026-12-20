@@ -106,6 +106,9 @@ def validate(manifest):
         if len(kinds) != 1:
             raise ValueError("server %s needs a url or a command, not both"
                              % server)
+        if isinstance(spec.get("command"), dict):
+            raise ValueError("server %s command needs one form for both"
+                             " networks" % server)
         _check_value("server %s %s" % (server, kinds[0]), spec[kinds[0]])
         for field in ("env", "headers"):
             mapping = spec.get(field, {})

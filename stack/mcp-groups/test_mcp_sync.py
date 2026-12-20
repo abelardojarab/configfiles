@@ -93,7 +93,11 @@ class ValidateTest(unittest.TestCase):
                 ("fetch", {"command": "uvx", "env": {"K": {"host": "h"}}},
                  "env K needs a host and a stack form"),
                 ("grafana", {"url": "u", "headers": {"A": 1}},
-                 "headers A needs a non-empty string")):
+                 "headers A needs a non-empty string"),
+                ("fetch", {"command": {"host": "a", "stack": "b"}},
+                 "command needs one form for both networks"),
+                ("fetch", {"command": {"host": "a"}},
+                 "command needs one form for both networks")):
             servers = dict(MANIFEST["servers"], **{server: spec})
             with self.subTest(spec=spec):
                 with self.assertRaisesRegex(ValueError, message):
