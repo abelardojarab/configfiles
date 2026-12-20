@@ -80,7 +80,7 @@ NO_PREVIOUS = "(no earlier review of this commit)"
 NO_DELTA = "(full review: no earlier reviewed version of this commit to diff)"
 # Past this many reviews of a commit since its last push, the user decides on
 # the findings still open: more rounds of fixing rarely close them.
-ROUND_CAP = 7
+ROUND_CAP = 10
 REPORT = re.compile(r"^<<<LOCAL_REVIEW_REPORT[ \t]*\n(.*?)\n"
                     r"LOCAL_REVIEW_REPORT>>>[ \t]*$", re.S | re.M)
 PLACEHOLDER = re.compile(r"\{\{([A-Z]+)\}\}")

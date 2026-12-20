@@ -1000,7 +1000,7 @@ class GateTest(KitTestCase):
 
 
 class LocalReviewTest(KitTestCase):
-    EXPECTED_CAP = 7
+    EXPECTED_CAP = 10
 
     def setUp(self):
         super().setUp()
