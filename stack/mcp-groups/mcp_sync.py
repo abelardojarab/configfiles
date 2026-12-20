@@ -515,11 +515,23 @@ _JSON_SHAPES = {
 }
 
 
-def _add_entries(client_format, text, entries):
-    """Returns the client file's text with entries added.
+def _shaper(client_format):
+    """Returns the function that puts an entry in the client's format.
 
-    Raises ValueError for a JSON file that does not parse or for secret
-    headers that no helper, or for Codex no environment variable, sends.
+    It takes (server, entry) and returns a JSON value or, for Codex, a
+    TOML table. It raises ValueError for secret headers that no helper,
+    or for Codex no environment variable, sends.
+    """
+    if client_format == "codex":
+        return _codex_table
+    return _JSON_SHAPES[client_format]
+
+
+def _add_entries(client_format, text, entries, shaped):
+    """Returns the client file's text with the shaped entries added.
+
+    shaped maps each server of entries to what _shaper gave for it.
+    Raises ValueError for a JSON file that does not parse.
 
     A JSON file keeps its indent and final newline; a Codex file gets one
     table per entry after its last line.
@@ -527,16 +539,14 @@ def _add_entries(client_format, text, entries):
     An opencode entry also gets placed: whether an agent got the server.
     """
     if client_format == "codex":
-        tables = [_codex_table(server, entry)
-                  for server, entry in entries.items()]
+        tables = [shaped[server] for server in entries]
         head = [text.rstrip("\n") + "\n"] if text.strip() else []
         return "\n".join(head + tables)
     match = re.match(r'\{\n( +)"', text)
     data = json.loads(text)
     servers = data.setdefault(_SERVER_KEYS[client_format], {})
-    shape = _JSON_SHAPES[client_format]
     for server, entry in entries.items():
-        servers[server] = shape(server, entry)
+        servers[server] = shaped[server]
         if client_format == "opencode":
             entry["placed"] = _gate_opencode(data, server, entry["group"])
     out = json.dumps(data, indent=len(match.group(1)) if match else 2)
@@ -609,13 +619,14 @@ def sync(manifest, secrets, apply):
     """Adds to each client the servers its groups lack; prints each step.
 
     Only adds: an entry already in a file is never changed. A format with
-    no writer gets an "add by hand" line. Every file's new text is built
-    before any is written, so a server that cannot be built (ValueError:
-    an unset secret, a secret no helper sends) stops the run with no file
-    changed. Without apply nothing is written. Returns 1 if a file is
-    missing or a server is left to add by hand, else 0.
+    no writer gets an "add by hand" line. A server that cannot be built
+    (an unset secret, a secret no helper sends) is reported and left out;
+    the rest is still planned and written. Without apply nothing is
+    written. Returns 1 if a file is missing or anything is left out,
+    else 0.
     """
     status, writes, notes = 0, [], {}
+    servers = manifest["servers"]
     for name, client in manifest["clients"].items():
         path = os.path.expanduser(client["path"])
         try:
@@ -625,21 +636,32 @@ def sync(manifest, secrets, apply):
             print("%s: no file %s" % (name, path))
             status = 1
             continue
+        client_format = client["format"]
         missing = sorted(_expected_servers(manifest, client)
-                         - set(parse_servers(client["format"], text)))
+                         - set(parse_servers(client_format, text)))
         if not missing:
             continue
-        if client["format"] not in _WRITERS:
+        if client_format not in _WRITERS:
             print("%s: add by hand: %s" % (name, ", ".join(missing)))
             status = 1
             continue
-        entries = {server: _build_entry(server, manifest["servers"][server],
-                                       client, secrets)
-                   for server in missing}
-        for server, entry in entries.items():
+        shape = _shaper(client_format)
+        entries, shaped = {}, {}
+        for server in missing:
+            try:
+                entry = _build_entry(server, servers[server], client, secrets)
+                shaped[server] = shape(server, entry)
+            except ValueError as error:
+                print("%s: cannot build %s: %s" % (name, server, error))
+                status = 1
+                continue
             entry["group"] = _group_of(manifest, server)
+            entries[server] = entry
+        if not entries:
+            continue
+        missing = sorted(entries)
         writes.append((name, path, missing,
-                       _add_entries(client["format"], text, entries)))
+                       _add_entries(client_format, text, entries, shaped)))
         notes[name] = _env_notes(client, entries)
         notes[name] += _opencode_notes(client, entries)
     for name, path, missing, text in writes:

@@ -43,6 +43,14 @@ def manifest_with(**changes):
     return manifest
 
 
+def add_entries(client_format, text, entries):
+    """Calls _add_entries with each entry shaped as sync() shapes it."""
+    shape = mcp_sync._shaper(client_format)
+    return mcp_sync._add_entries(
+        client_format, text, entries,
+        {server: shape(server, entry) for server, entry in entries.items()})
+
+
 class ValidateTest(unittest.TestCase):
 
     def test_accepts_the_fixture(self):
@@ -526,13 +534,13 @@ class CodexTest(unittest.TestCase):
 
     def test_each_table_follows_one_blank_line(self):
         self.assertEqual(
-            mcp_sync._add_entries("codex", 'model = "x"\n\n',
+            add_entries("codex", 'model = "x"\n\n',
                                   {"a": self.ENTRY, "b": self.ENTRY}),
             'model = "x"\n\n' + self.table("a") + "\n" + self.table("b"))
 
     def test_a_blank_file_gets_no_leading_blank_line(self):
         self.assertEqual(
-            mcp_sync._add_entries("codex", "\n", {"a": self.ENTRY}),
+            add_entries("codex", "\n", {"a": self.ENTRY}),
             self.table("a"))
 
     def test_env_notes_name_the_variables_the_env_file_lacks(self):
@@ -580,7 +588,7 @@ class OpencodeTest(unittest.TestCase):
 
     def test_new_server_is_off_except_in_its_groups_agent(self):
         entry = {"url": "http://h/mcp", "headers": {}, "group": "ops"}
-        data = json.loads(mcp_sync._add_entries("opencode", self.TEXT,
+        data = json.loads(add_entries("opencode", self.TEXT,
                                              {"grafana": entry}))
         self.assertEqual(data["mcp"]["grafana"]["url"], "http://h/mcp")
         self.assertIs(data["tools"]["grafana_*"], False)
@@ -602,7 +610,7 @@ class OpencodeTest(unittest.TestCase):
 
     def test_a_config_without_tools_or_agents_gets_a_global_gate(self):
         entry = {"url": "http://h/mcp", "headers": {}, "group": "ops"}
-        data = json.loads(mcp_sync._add_entries(
+        data = json.loads(add_entries(
             "opencode", "{}", {"grafana": entry}))
         self.assertEqual(data["tools"], {"grafana_*": False})
 
@@ -634,7 +642,7 @@ class OpencodeTest(unittest.TestCase):
                                       ("web", "plan", False)):
             entry = {"url": "http://h/mcp", "headers": {}, "group": group}
             with self.subTest(server=server):
-                data = json.loads(mcp_sync._add_entries(
+                data = json.loads(add_entries(
                     "opencode", text, {server: entry}))
                 self.assertIs(entry["placed"], placed)
                 self.assertIs(data["agent"]["orchestrator"]["tools"][
@@ -755,15 +763,51 @@ class SyncTest(unittest.TestCase):
                          {"Authorization": "Bearer {env:TOKEN}"})
         self.assertIs(data["agent"]["ops"]["tools"]["grafana_*"], True)
 
-    def test_a_server_that_cannot_be_built_changes_no_file(self):
-        # "a" is planned before "b" fails on the unset secret.
+    def test_a_server_that_cannot_be_built_is_left_out(self):
+        # grafana's secret is unset: "b" still gets fetch, "a" all it needs.
         self.manifest["servers"]["grafana"]["headers"] = {"X": "${UNSET}"}
-        path = self.client("a", "{}", groups=["web"])
+        path_a = self.client("a", "{}", groups=["web"])
+        path_b = self.client("b", "{}")
+        status, out = self.run_sync(True)
+        self.assertEqual(status, 1)
+        self.assertIn("b: cannot build grafana: UNSET is not set", out)
+        for path in (path_a, path_b):
+            with open(path) as config:
+                self.assertEqual(list(json.load(config)["mcpServers"]),
+                                 ["fetch"])
+
+    def test_a_dry_run_still_plans_the_servers_it_can_build(self):
+        self.manifest["servers"]["grafana"]["headers"] = {"X": "${UNSET}"}
         self.client("b", "{}")
-        with self.assertRaisesRegex(ValueError, "UNSET is not set"):
-            self.run_sync(True)
+        self.assertEqual(self.run_sync(False), (
+            1, "b: cannot build grafana: UNSET is not set in stack/.env\n"
+               "b: would add fetch\n"))
+
+    def test_a_client_with_nothing_buildable_is_not_written(self):
+        self.manifest["servers"]["grafana"]["headers"] = {"X": "${UNSET}"}
+        path = self.client("o", "{}", groups=["ops"])
+        self.assertEqual(self.run_sync(True), (
+            1, "o: cannot build grafana: UNSET is not set in stack/.env\n"))
         with open(path) as config:
             self.assertEqual(config.read(), "{}")
+
+    def test_a_server_no_helper_can_send_is_left_out(self):
+        # No helper sends X-Password: "h" still gets fetch, "s" both.
+        self.manifest["servers"]["grafana"]["headers"] = {
+            "X-Password": "${TOKEN}"}
+        path_h = self.client("h", "{}", network="host", secrets="helper")
+        path_s = self.client("s", "{}")
+        with mock.patch.object(mcp_sync, "_HELPERS", self.temp_dir.name):
+            status, out = self.run_sync(True)
+        self.assertEqual(status, 1)
+        self.assertIn("h: cannot build grafana: grafana: no helper sends",
+                      out)
+        with open(path_h) as config:
+            self.assertEqual(list(json.load(config)["mcpServers"]),
+                             ["fetch"])
+        with open(path_s) as config:
+            self.assertEqual(sorted(json.load(config)["mcpServers"]),
+                             ["fetch", "grafana"])
 
     def test_a_format_without_a_writer_returns_1(self):
         self.client("hermes", "mcp_servers: {}\n", format="hermes",
