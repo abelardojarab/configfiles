@@ -110,6 +110,11 @@ def validate(manifest):
             raise ValueError("server %s command needs one form for both"
                              " networks" % server)
         _check_value("server %s %s" % (server, kinds[0]), spec[kinds[0]])
+        args = spec.get("args", [])
+        if not (isinstance(args, list)
+                and all(isinstance(arg, str) and arg for arg in args)):
+            raise ValueError("server %s args needs a list of non-empty"
+                             " strings" % server)
         for field in ("env", "headers"):
             mapping = spec.get(field, {})
             if not isinstance(mapping, dict):

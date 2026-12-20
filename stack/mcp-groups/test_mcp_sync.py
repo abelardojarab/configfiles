@@ -97,7 +97,14 @@ class ValidateTest(unittest.TestCase):
                 ("fetch", {"command": {"host": "a", "stack": "b"}},
                  "command needs one form for both networks"),
                 ("fetch", {"command": {"host": "a"}},
-                 "command needs one form for both networks")):
+                 "command needs one form for both networks"),
+                ("fetch", {"command": "npx", "args": "-y tool"},
+                 "args needs a list of non-empty strings"),
+                ("fetch", {"command": "npx", "args": [{"host": "a",
+                                                       "stack": "b"}]},
+                 "args needs a list of non-empty strings"),
+                ("fetch", {"command": "npx", "args": [""]},
+                 "args needs a list of non-empty strings")):
             servers = dict(MANIFEST["servers"], **{server: spec})
             with self.subTest(spec=spec):
                 with self.assertRaisesRegex(ValueError, message):
