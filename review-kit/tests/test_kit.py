@@ -1000,6 +1000,7 @@ class GateTest(KitTestCase):
 
 
 class LocalReviewTest(KitTestCase):
+    EXPECTED_CAP = 7
 
     def setUp(self):
         super().setUp()
@@ -1123,12 +1124,13 @@ class LocalReviewTest(KitTestCase):
         self.review_with_open_finding()
         self.assertIn("full review: no earlier", self.last_prompt())
         out = self.review_status("all fixes\n")
-        self.assertIn("round 2/7, local-delta: 1 open", out)
+        self.assertIn(f"round 2/{self.EXPECTED_CAP}, local-delta: 1 open", out)
         self.assertNotIn("round cap", out)
         self.assertIn("-fixes\n+all fixes", self.last_prompt())
         with open(self.report_path()) as handle:
-            self.assertEqual(handle.read().splitlines()[1],
-                             "**Mode:** local-delta, round 2/7")
+            self.assertEqual(
+                handle.read().splitlines()[1],
+                f"**Mode:** local-delta, round 2/{self.EXPECTED_CAP}")
 
     def test_rebased_rereview_gets_a_range_diff(self):
         self.review_with_open_finding()
@@ -1153,7 +1155,7 @@ class LocalReviewTest(KitTestCase):
         self.assertEqual(kit.parent_count("HEAD"), 2)
         proc = self.repo.run("local_review.py")
         self.assertExit(proc, 0)
-        self.assertIn("round 2/7, full", proc.stdout)
+        self.assertIn(f"round 2/{self.EXPECTED_CAP}, full", proc.stdout)
         seen = self.last_prompt()
         self.assertIn("(no earlier review of this commit)", seen)
         self.assertIn("+again", seen)
@@ -1162,7 +1164,7 @@ class LocalReviewTest(KitTestCase):
         self.review_with_open_finding()
         self.review_status("all fixes\n")
         # A re-review of the same version replaces its report: no new round.
-        self.assertIn("round 2/7, full", self.review_status(
+        self.assertIn(f"round 2/{self.EXPECTED_CAP}, full", self.review_status(
             "all fixes\n", env={"FULL": "1"}))
         self.assertIn("(no earlier review of this commit)", self.last_prompt())
         self.assertIn("up to date", self.review_status(
@@ -1172,18 +1174,20 @@ class LocalReviewTest(KitTestCase):
         self.set_report("## Findings\n### M1 — the notes miss a fix\n"
                         + PAD * 4)
         outs = [self.review_status("fix %d\n" % round_no)
-                for round_no in range(1, 8)]
-        self.assertNotIn("round cap", outs[5])
-        self.assertIn("round 7/7, local-delta: 1 open", outs[6])
-        self.assertIn("round cap reached", outs[6])
+                for round_no in range(1, self.EXPECTED_CAP + 1)]
+        self.assertNotIn("round cap", outs[-2])
+        last = f"round {self.EXPECTED_CAP}/{self.EXPECTED_CAP}"
+        self.assertIn(last + ", local-delta: 1 open", outs[-1])
+        self.assertIn("round cap reached", outs[-1])
         self.set_report("## Findings\nNone.\n\n" + PAD * 4)
-        self.review_status("fix 8\n")
+        self.review_status("all findings fixed\n")
         self.assertExit(self.repo.run("gate.py"), 0)
         line = "refs/heads/feature %s refs/heads/feature %s\n" % (
             self.repo.head(), ZERO)
         self.assertExit(self.repo.run("gate.py", "--check-push", "origin",
                                       "unused", input_text=line), 0)
-        self.assertIn("round 1/7", self.review_status("fix 9\n"))
+        self.assertIn(f"round 1/{self.EXPECTED_CAP}",
+                      self.review_status("after push\n"))
 
     def test_short_declined_reason_blocks(self):
         self.set_report("## Summary\n" + PAD * 4
