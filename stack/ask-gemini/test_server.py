@@ -120,6 +120,18 @@ class ServersTest(unittest.TestCase):
 
 class StartTest(unittest.IsolatedAsyncioTestCase):
 
+    async def start_fetch(self, session, offer_all_tools):
+        """Returns the tools _start offers of fetch with that setting."""
+        async def fake_open(_stack, _entry):
+            return session
+        manifest = dict(_MANIFEST, servers=dict(
+            _MANIFEST["servers"],
+            fetch={"command": "uvx", "offer_all_tools": offer_all_tools}))
+        with mock.patch.object(server, "_open", fake_open):
+            tools, _, _ = await server._start(
+                contextlib.AsyncExitStack(), manifest, ["fetch"], {})
+        return tools
+
     async def test_offers_only_read_only_tools_and_reports_problems(self):
         # fetch starts; site's ${TOKEN} is not in the secrets, so it fails
         # in build_entry and fetch's tools are still offered.
@@ -146,32 +158,16 @@ class StartTest(unittest.IsolatedAsyncioTestCase):
     # read-only, whether marked as writing or not marked at all.
     async def test_offer_all_tools_offers_unmarked_and_writing_tools(self):
         session = _Session([_tool("put", False), _tool("odd", None)])
-
-        async def fake_open(_stack, _entry):
-            return session
-        manifest = dict(_MANIFEST, servers=dict(
-            _MANIFEST["servers"],
-            fetch={"command": "uvx", "offer_all_tools": True}))
-        with mock.patch.object(server, "_open", fake_open):
-            tools, _, _ = await server._start(
-                contextlib.AsyncExitStack(), manifest, ["fetch"], {})
+        tools = await self.start_fetch(session, True)
         self.assertEqual(sorted(tools), ["fetch__odd", "fetch__put"])
 
     # validate() rejects these values first; _start still keeps the
     # read-only rule for a manifest that skipped it.
     async def test_offer_all_tools_other_than_true_offers_read_only_ones(self):
         session = _Session([_tool("get", True), _tool("put", False)])
-
-        async def fake_open(_stack, _entry):
-            return session
-        for value in (False, "false", 1):
-            manifest = dict(_MANIFEST, servers=dict(
-                _MANIFEST["servers"],
-                fetch={"command": "uvx", "offer_all_tools": value}))
-            with (self.subTest(value=value),
-                  mock.patch.object(server, "_open", fake_open)):
-                tools, _, _ = await server._start(
-                    contextlib.AsyncExitStack(), manifest, ["fetch"], {})
+        for value in (False, "false", 1, None):
+            with self.subTest(value=value):
+                tools = await self.start_fetch(session, value)
                 self.assertEqual(list(tools), ["fetch__get"])
 
     async def test_started_servers_close_with_the_stack_failed_ones_at_once(
