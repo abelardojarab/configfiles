@@ -530,13 +530,13 @@ RUN cd /usr/local/bin \
     done
 
 # Claude Code wrappers, as on the host: claude-qwen and claude-laguna on
-# litellm's Ollama models, and claude-orchestrator under the four names
+# litellm's Ollama models, and claude-orchestrator under the five names
 # it picks its orchestrator agent from. claude-agents-json passes them
 # their subagents. They read ~/.claude in /config; see each script.
 COPY --chmod=0755 claude-qwen claude-laguna claude-orchestrator \
       claude-agents-json /usr/local/bin/
 RUN cd /usr/local/bin \
- && for planner in astra copilot laguna qwen; do \
+ && for planner in astra copilot glimmer laguna qwen; do \
       ln -s claude-orchestrator "claude-orchestrator-$planner" || exit 1; \
     done
 

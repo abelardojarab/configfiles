@@ -1,8 +1,8 @@
 #!/bin/sh
 # Claude Code as one of the orchestrator agents, as the host's
 # claude-orchestrator-* launchers run it. Installed as
-# claude-orchestrator-astra, -copilot, -laguna and -qwen; the name picks
-# the agent, ~/.claude/agents/orchestrator-<name>.md, which plans and
+# claude-orchestrator-astra, -copilot, -glimmer, -laguna and -qwen; the
+# name picks the agent, ~/.claude/agents/orchestrator-<name>.md, which plans and
 # hands implementation to its implementer subagent and the aider tools.
 #
 # Requests go to litellm-claude-proxy's Anthropic route on the stack's
@@ -30,10 +30,11 @@ agent="${name#claude-}"
 case "$agent" in
   orchestrator-astra) tokens=922000 ;;  # gpt-6.2-astra
   orchestrator-copilot) tokens=200000 ;;  # Copilot's claude-sonnet-5.5
+  orchestrator-glimmer) tokens=131072 ;;  # llama.cpp --ctx-size
   orchestrator-laguna | orchestrator-qwen) tokens=262144 ;;  # Ollama
   *)
     echo "$name: run it as claude-orchestrator-astra, -copilot," \
-      "-laguna or -qwen" >&2
+      "-glimmer, -laguna or -qwen" >&2
     exit 2 ;;
 esac
 export CLAUDE_CODE_MAX_CONTEXT_TOKENS="$tokens"

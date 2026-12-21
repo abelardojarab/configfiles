@@ -85,7 +85,8 @@ class WrapperTest(unittest.TestCase):
 
     def test_each_orchestrator_name_picks_its_agent_and_window(self):
         for planner, tokens in (("astra", 922000), ("copilot", 200000),
-                                ("laguna", 262144), ("qwen", 262144)):
+                                ("glimmer", 131072), ("laguna", 262144),
+                                ("qwen", 262144)):
             with self.subTest(planner=planner):
                 code, log = self.run_as(f"claude-orchestrator-{planner}")
                 self.assertEqual(code, 0)
