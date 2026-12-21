@@ -16,7 +16,7 @@ WorkingDirectory=%h/workspace/configfiles/stack
 # Copilot, opencode) from their Dockerfile pins to their latest releases;
 # a tool it cannot resolve keeps its pin. If the script itself fails,
 # nothing is built. $$ is systemd's escape for the shell's $. The system
-# python3: the first one on PATH may be too old for the script.
+# python3, so the run does not depend on PATH.
 ExecStart=/bin/sh -c 'args=$$(/usr/bin/python3 code-server/latest_clis.py) \
     && exec /usr/bin/docker compose build --pull $$args code-server'
 ExecStart=/usr/bin/docker compose up -d code-server

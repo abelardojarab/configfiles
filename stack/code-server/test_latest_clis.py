@@ -100,6 +100,17 @@ class BuildArgsTest(unittest.TestCase):
             "COPILOT_TGZ": "v1.0.129/copilot-linux-x64.tar.gz",
             "COPILOT_SUM": _SHA_ONE})
 
+    # A digest without its sha256: prefix is used whole, as
+    # str.removeprefix would leave it, not cut short.
+    def test_a_digest_without_its_prefix_is_used_whole(self):
+        replies = _replies()
+        release = _release("v0.9.0", ["gemini-cli-bundle.zip"])
+        release["assets"][0]["digest"] = _SHA_TWO
+        replies[f"{_GITHUB}/google-gemini/gemini-cli/"
+                "releases?per_page=30"] = json.dumps([release]).encode()
+        args, stderr = self.run_with(replies)
+        self.assertEqual((args["GEMINI_SUM"], stderr), (_SHA_TWO, ""))
+
     # One tool's failure leaves only that tool on its pin.
     def test_a_failing_tool_keeps_its_pin_and_the_others_move(self):
         replies = _replies()

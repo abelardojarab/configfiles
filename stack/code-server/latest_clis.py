@@ -45,6 +45,11 @@ def _get_json(url):
     return json.loads(_fetch(url))
 
 
+def _removeprefix(text, prefix):
+    """Returns text without prefix, as Python 3.9's str.removeprefix."""
+    return text[len(prefix):] if text.startswith(prefix) else text
+
+
 def _github(repo, names):
     """Returns (tag, {name: sha256}) of repo's newest release with names.
 
@@ -60,7 +65,7 @@ def _github(repo, names):
                    for asset in release["assets"]}
         if all(name in digests for name in names):
             return release["tag_name"], {
-                name: digests[name].removeprefix("sha256:")
+                name: _removeprefix(digests[name], "sha256:")
                 for name in names}
     raise LookupError(f"no stable release of {repo} has {names}")
 
@@ -99,7 +104,7 @@ def grok():
     integrity = dist["integrity"]
     if not integrity.startswith("sha512-"):
         raise ValueError(f"grok's integrity is not SHA-512: {integrity}")
-    digest = base64.b64decode(integrity.removeprefix("sha512-"))
+    digest = base64.b64decode(_removeprefix(integrity, "sha512-"))
     return {"GROK_TGZ": dist["tarball"].rsplit("/", 1)[1],
             "GROK_SUM": digest.hex()}
 
