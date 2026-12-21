@@ -1142,6 +1142,60 @@ class LocalReviewTest(KitTestCase):
         self.assertRegex(self.last_prompt(), r"1: +[0-9a-f]+ ! 1: +[0-9a-f]+ "
                          "Add release notes")
 
+    def review_a_change_to_a_long_file(self):
+        """Reviews a round-1 edit to a 20-line file; returns the original."""
+        lines = "".join("line %d\n" % number for number in range(20))
+        self.repo.git("checkout", "-q", "main")
+        self.repo.commit("Add the long file\n", {"long.txt": lines})
+        self.repo.git("checkout", "-q", "feature")
+        self.repo.git("rebase", "-q", "main")
+        self.repo.commit(CLEAN_MESSAGE, {"long.txt": lines.replace(
+            "line 1\n", "line one\n")}, amend=True)
+        self.review_with_open_finding()
+        return lines
+
+    def rebase_onto_an_edit_at_the_end(self, lines):
+        self.repo.git("checkout", "-q", "main")
+        self.repo.commit("Edit the end\n", {"long.txt": lines.replace(
+            "line 19\n", "line nineteen\n")})
+        self.repo.git("checkout", "-q", "feature")
+        self.repo.git("rebase", "-q", "main")
+
+    # A rebase that leaves the commit's message and patch as they were is
+    # reviewed again, but not charged a round.
+    def test_same_patch_after_a_rebase_is_reviewed_without_a_round(self):
+        self.rebase_onto_an_edit_at_the_end(
+            self.review_a_change_to_a_long_file())
+        proc = self.repo.run("local_review.py")
+        self.assertExit(proc, 0)
+        self.assertIn(f"round 1/{self.EXPECTED_CAP}, local-delta (same "
+                      "patch): 1 open", proc.stdout)
+        out = self.review_status("all fixes\n")
+        self.assertIn(f"round 2/{self.EXPECTED_CAP}, local-delta: 1 open", out)
+
+    # A push starts the count again; a same-patch review then is round 1.
+    def test_same_patch_after_a_push_is_round_1(self):
+        lines = self.review_a_change_to_a_long_file()
+        self.in_repo()
+        kit.write_atomic(self.repo.state("pushed", kit.fingerprint_of("HEAD")),
+                         "")
+        self.rebase_onto_an_edit_at_the_end(lines)
+        proc = self.repo.run("local_review.py")
+        self.assertExit(proc, 0)
+        self.assertIn(f"round 1/{self.EXPECTED_CAP}, local-delta (same "
+                      "patch): 1 open", proc.stdout)
+
+    # A FULL=1 review of a same-patch version charges its round, and the
+    # next edit counts it.
+    def test_full_review_after_a_same_patch_one_is_counted(self):
+        self.rebase_onto_an_edit_at_the_end(
+            self.review_a_change_to_a_long_file())
+        self.assertExit(self.repo.run("local_review.py"), 0)
+        full = self.repo.run("local_review.py", env={"FULL": "1"})
+        self.assertIn(f"round 2/{self.EXPECTED_CAP}, full", full.stdout)
+        out = self.review_status("all fixes\n")
+        self.assertIn(f"round 3/{self.EXPECTED_CAP}, local-delta", out)
+
     def test_rereviewed_merge_gets_a_full_review(self):
         self.repo.git("checkout", "-q", "main")
         self.repo.commit("Add the changelog\n", {"CHANGES.txt": "one\n"})

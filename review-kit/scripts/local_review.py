@@ -46,9 +46,12 @@ full review.
 
 Each new report's second line and status line give its mode and round: 1 +
 the commit's earlier reviews since the last version the pre-push hook
-accepted (since its first review, before its first push). With High or
-Medium findings open at round ROUND_CAP or later, the status line says the
-user decides what happens next.
+accepted (since its first review, before its first push). A review after a
+rebase that left the commit's message and patch unchanged (range-diff "=")
+is marked "(same patch)", keeps the previous round and is recorded in
+<stateDir>/same_patch/<fingerprint>, so later rounds do not count it. With
+High or Medium findings open at round ROUND_CAP or later, the status line
+says the user decides what happens next.
 
 Environment:
   PARALLEL   concurrent reviews (default 2)
@@ -84,6 +87,9 @@ _NO_DELTA_FULL = ("(full review, FULL=1: the whole commit is reviewed again; "
 # Past this many reviews of a commit since its last push, the user decides on
 # the findings still open: more rounds of fixing rarely close them.
 ROUND_CAP = 8
+# range-diff's line for a commit whose message and patch, context included,
+# are unchanged ("="): only its base moved.
+_SAME_PATCH = re.compile(r"^\s*1:\s+[0-9a-f]+ = 1:")
 REPORT = re.compile(r"^<<<LOCAL_REVIEW_REPORT[ \t]*\n(.*?)\n"
                     r"LOCAL_REVIEW_REPORT>>>[ \t]*$", re.S | re.M)
 PLACEHOLDER = re.compile(r"\{\{([A-Z]+)\}\}")
@@ -140,14 +146,19 @@ def earlier_reports(state, subject, skip_fps):
 
 
 def round_number(state, reports):
-    """Returns the round of the next review of a commit: 1 + its `reports`
-    (from earlier_reports) newer than the last version the pre-push hook
-    accepted, or 1 + all of them when none was accepted."""
+    """Returns the round of the next review of a commit.
+
+    The round is 1 + its `reports` (from earlier_reports) newer than the
+    last version the pre-push hook accepted, or 1 + all of them when none
+    was accepted. Same-patch reviews are not counted.
+    """
     pushed_dir = os.path.join(state, "pushed")
     pushed = set(os.listdir(pushed_dir)) if os.path.isdir(pushed_dir) else ()
+    same_dir = os.path.join(state, "same_patch")
+    same = set(os.listdir(same_dir)) if os.path.isdir(same_dir) else ()
     last = max((i for i, (_, fp) in enumerate(reports) if fp in pushed),
                default=-1)
-    return len(reports) - last
+    return 1 + sum(1 for _, fp in reports[last + 1:] if fp not in same)
 
 
 def delta_since(reviewed, commit):
@@ -252,6 +263,11 @@ def review(commit, ctx):
         elif reviewed:
             delta = delta_since(reviewed.group(1), commit)
     mode = "full" if delta is None else "local-delta"
+    # Only the base moved: the commit is reviewed again, since the lines
+    # around it may have changed, but no round is charged.
+    same_patch = delta is not None and bool(_SAME_PATCH.match(delta))
+    if same_patch:
+        round_no = max(1, round_no - 1)
     claims = NO_VERIFIER
     try:
         if ctx["verify_cmd"]:
@@ -285,6 +301,14 @@ def review(commit, ctx):
         return ("FAILED: no report in the reviewer's output (exit %d%s); "
                 "re-run, never write a report by hand" % (code, why))
     report = found[-1].strip()
+    # The marker follows this version's newest review: a later full review
+    # of it charges its round.
+    marker = os.path.join(ctx["state"], "same_patch", fp)
+    if same_patch:
+        mode += " (same patch)"
+        kit.write_atomic(marker, "")
+    elif os.path.exists(marker):
+        os.remove(marker)
     kit.write_atomic(path, "%s\n**Mode:** %s, round %d/%d\n%s\n" % (
         kit.provenance_line(short, fp), mode, round_no, ROUND_CAP, report))
     kit.write_atomic(subject_path(path), kit.subject(msg) + "\n")
