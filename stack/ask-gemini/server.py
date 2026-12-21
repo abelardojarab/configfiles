@@ -15,6 +15,8 @@ starts their servers as mcp_sync.py's sync writes them for a client on
 MCP_NETWORK (host or stack) with its secrets inline, and offers Gemini
 the tools a server marks read-only: an unmarked tool counts as one
 that writes.
+A server the manifest gives offer_all_tools: true has all its tools
+offered.
 It never starts itself, whatever the manifest says. It runs the calls
 Gemini makes and returns Gemini's answer and the calls it made.
 
@@ -92,6 +94,9 @@ mcp = MCPServer(
         "Asks Gemini 4 Neon one task and returns its answer. Give it the "
         "MCP groups (as in stack/mcp-groups/manifest.yaml) whose tools it "
         "may use, or none: it gets the tools a server marks read-only. "
+        "It also gets every tool of a server the manifest marks "
+        "offer_all_tools: true. "
+        "Those may write files or act, as office and minecraft do. "
         "Runs one task at a time, shared with aider-gemini and aider-opus."),
 )
 
@@ -133,6 +138,7 @@ async def _start(stack, manifest, names, secrets):
     tools maps each offered name, "<server>__<tool>", to (session, tool),
     and schemas gives those tools in the chat API's form. A server offers:
     - the tools it marks read-only
+    - all its tools, when its manifest entry sets offer_all_tools: true
     problems has a "<server>: ..." line for:
     - each server that did not start
     - each server that did not close
@@ -166,10 +172,12 @@ async def _start(stack, manifest, names, secrets):
             problems.append(f"{name}: did not start: "
                             f"{type(error).__name__}: {error}")
             continue
+        # Anything but true keeps the read-only rule.
+        offer_all = spec.get("offer_all_tools") is True
         before = len(schemas)
         for tool in listed:
             marked = tool.annotations and tool.annotations.read_only_hint
-            if not marked:
+            if not (offer_all or marked):
                 continue
             offered = f"{name}__{tool.name}"
             tools[offered] = (session, tool.name)
@@ -326,6 +334,9 @@ async def _lock():
 # What clients that weigh tool hints need to know of ask_gemini.
 _ANNOTATIONS = ToolAnnotations(
     openWorldHint=True,
+    # offer_all_tools can hand Gemini tools that write or act in Minecraft.
+    readOnlyHint=False,
+    destructiveHint=True,
 )
 
 

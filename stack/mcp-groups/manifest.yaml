@@ -25,6 +25,8 @@ groups:
 # code-server) to its form there. `${VAR}` stands for VAR in stack/.env.
 # `check` compares only the server names and URLs; the rest is the shape
 # of a new entry, so an existing entry may differ.
+# `offer_all_tools: true` lets ask-gemini offer Gemini every tool of the
+# server, not only those it marks read-only; no client entry carries it.
 servers:
   # web-info
   fetch:
@@ -37,10 +39,12 @@ servers:
       SEARXNG_URL: {host: "http://127.0.0.1:8081",
                     stack: "http://searxng:8080"}
       SEARXNG_LITE_TOOLS: "true"
+    offer_all_tools: true
   brave-search:
     command: npx
     args: [-y, "@modelcontextprotocol/server-brave-search"]
     env: {BRAVE_API_KEY: "${BRAVE_API_KEY}"}
+    offer_all_tools: true
   context7:
     command: npx
     args: [-y, "@upstash/context7-mcp"]
@@ -73,6 +77,7 @@ servers:
     url: {host: "http://127.0.0.1:8095/mcp",
           stack: "http://office-mcp:8000/mcp"}
     timeout: 300
+    offer_all_tools: true
   drawio:
     url: {host: "http://127.0.0.1:18105/mcp",
           stack: "http://drawio-mcp:3001/mcp"}
@@ -181,6 +186,7 @@ servers:
           stack: "http://minecraft-mcp:8080/mcp"}
     headers: {Authorization: "Bearer ${MINECRAFT_MCP_TOKEN}"}
     timeout: 180
+    offer_all_tools: true
 
 # Each client's config file (on the host), its format, its network and the
 # groups it loads; `all` means every group. code-server's files are on the

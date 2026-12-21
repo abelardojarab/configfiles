@@ -111,12 +111,25 @@ class ValidateTest(unittest.TestCase):
                  "timeout needs a positive whole number"),
                 ("fetch", {"command": "npx", "timeout": True},
                  "timeout needs a positive whole number"),
+                ("fetch", {"command": "npx", "offer_all_tools": "yes"},
+                 "offer_all_tools needs true or false"),
+                ("fetch", {"command": "npx", "offer_all_tools": 1},
+                 "offer_all_tools needs true or false"),
                 ("fetch", {"command": "npx", "timeout": None},
                  "timeout needs a positive whole number")):
             servers = dict(MANIFEST["servers"], **{server: spec})
             with self.subTest(spec=spec):
                 with self.assertRaisesRegex(ValueError, message):
                     mcp_sync.validate(manifest_with(servers=servers))
+
+    # offer_all_tools is read by ask-gemini only, so no client entry
+    # carries it.
+    def test_accepts_offer_all_tools_and_leaves_it_out_of_entries(self):
+        spec = {"command": "npx", "offer_all_tools": True}
+        mcp_sync.validate(manifest_with(servers=dict(MANIFEST["servers"],
+                                                     fetch=spec)))
+        entry = mcp_sync.build_entry("fetch", spec, INLINE, {})
+        self.assertNotIn("offer_all_tools", entry)
 
     def test_rejects_a_manifest_without_its_maps(self):
         with self.assertRaisesRegex(ValueError, "needs a clients map"):

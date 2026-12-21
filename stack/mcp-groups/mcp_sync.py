@@ -115,6 +115,9 @@ def validate(manifest):
                 and all(isinstance(arg, str) and arg for arg in args)):
             raise ValueError("server %s args needs a list of non-empty"
                              " strings" % server)
+        if not isinstance(spec.get("offer_all_tools", False), bool):
+            raise ValueError("server %s offer_all_tools needs true or false"
+                             % server)
         timeout = spec.get("timeout", 1)
         if (isinstance(timeout, bool) or not isinstance(timeout, int)
                 or timeout <= 0):
