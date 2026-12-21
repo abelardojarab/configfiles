@@ -63,7 +63,13 @@ H. **Risk.** Rate the change Low / Mid / High risk in one sentence.
 ## Verify and merge
 
 Drop any finding you cannot confirm at the cited line. Merge duplicates across
-passes and keep every pass name. Order High, then Medium, then Low. A
+passes and keep every pass name. When a finding is one case of a kind (a
+check no test fails without, a stale count, a docstring missing what it
+raises), search the whole commit for every other case of that kind and list
+them all in that one finding, so the next review does not find the rest one
+at a time. Leave out cases still validly declined. In a local-delta review,
+list the cases on unchanged lines that would not ship wrong behavior
+together as one Low finding instead. Order High, then Medium, then Low. A
 suggested fix is a claim too: carry every condition your evidence states into
 the suggested wording.
 
