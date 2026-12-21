@@ -515,6 +515,17 @@ RUN python3 -m venv /opt/aider \
 # reaches its proxy or API here.
 COPY --chmod=0755 aider-gemini aider-opus aider-copilot /usr/local/bin/
 
+# Claude Code wrappers, as on the host: claude-qwen and claude-laguna on
+# litellm's Ollama models, and claude-orchestrator under the four names
+# it picks its orchestrator agent from. claude-agents-json passes them
+# their subagents. They read ~/.claude in /config; see each script.
+COPY --chmod=0755 claude-qwen claude-laguna claude-orchestrator \
+      claude-agents-json /usr/local/bin/
+RUN cd /usr/local/bin \
+ && for planner in astra copilot laguna qwen; do \
+      ln -s claude-orchestrator "claude-orchestrator-$planner" || exit 1; \
+    done
+
 # sinfo, squeue, sbatch, srun, salloc, scancel, sacct and scontrol, each
 # run on the host; see the script for why.
 COPY --chmod=0755 slurm-via-host /usr/local/bin/slurm-via-host

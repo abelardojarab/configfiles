@@ -1,0 +1,58 @@
+#!/bin/sh
+# Claude Code as one of the orchestrator agents, as the host's
+# claude-orchestrator-* launchers run it. Installed as
+# claude-orchestrator-astra, -copilot, -laguna and -qwen; the name picks
+# the agent, ~/.claude/agents/orchestrator-<name>.md, which plans and
+# hands implementation to its implementer subagent and the aider tools.
+#
+# Requests go to litellm-claude-proxy's Anthropic route on the stack's
+# network. --mcp-config loads the web-info and local groups from
+# ~/.claude/local-mcp-servers-orchestrator.json (written by
+# stack/mcp-groups/mcp_sync.py). --strict-mcp-config keeps the other
+# servers out; repos-ci, ops, mail and minecraft come with the subagents
+# that --agents passes, which strict mode does not skip.
+#
+# --permission-mode dontAsk: auto mode's Bash classifier asks a real
+# Anthropic model, which this proxy does not serve. With
+# ~/.claude/orchestrator-permissions.json (Bash(*), Edit, Write allowed)
+# this runs any shell command and file edit unattended.
+#
+# CLAUDE_CODE_MAX_CONTEXT_TOKENS: Claude Code does not know these model
+# names and would assume 200k; each value is the planner's real window.
+#
+# CLAUDE_ORCHESTRATOR_TIMEOUT (-p/--print only; a timeout(1) duration
+# such as 600, 600s or 10m; default 600 seconds) cuts off a
+# non-interactive run that keeps retrying; -k 10s kills an MCP child that
+# ignores SIGTERM. Only the caller's arguments before any -- are scanned
+# for -p.
+name="${0##*/}"
+agent="${name#claude-}"
+case "$agent" in
+  orchestrator-astra) tokens=922000 ;;  # gpt-6.2-astra
+  orchestrator-copilot) tokens=200000 ;;  # Copilot's claude-sonnet-5.5
+  orchestrator-laguna | orchestrator-qwen) tokens=262144 ;;  # Ollama
+  *)
+    echo "$name: run it as claude-orchestrator-astra, -copilot," \
+      "-laguna or -qwen" >&2
+    exit 2 ;;
+esac
+export CLAUDE_CODE_MAX_CONTEXT_TOKENS="$tokens"
+export ANTHROPIC_BASE_URL="http://litellm-claude-proxy:4000"
+export ANTHROPIC_AUTH_TOKEN="${LITELLM_MASTER_KEY:?set in docker-compose.yml}"
+print_mode=0
+for arg in "$@"; do
+  case "$arg" in
+    --) break ;;
+    -p | --print) print_mode=1 ;;
+  esac
+done
+subagents="$(claude-agents-json repos-ci ops mail minecraft)" || exit 1
+set -- --agent "$agent" \
+  --mcp-config "$HOME/.claude/local-mcp-servers-orchestrator.json" \
+  --strict-mcp-config --agents "$subagents" \
+  --settings "$HOME/.claude/orchestrator-permissions.json" \
+  --permission-mode dontAsk "$@"
+if [ "$print_mode" = 1 ]; then
+  exec timeout -k 10s -- "${CLAUDE_ORCHESTRATOR_TIMEOUT:-600}" claude "$@"
+fi
+exec claude "$@"

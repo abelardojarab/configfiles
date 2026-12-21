@@ -1,0 +1,23 @@
+#!/bin/sh
+# Claude Code on thunderx2's Ollama qwen4:35b-a3b (litellm's
+# qwen-thunderx2), as the host's claude-qwen runs it, through
+# litellm-claude-proxy on the stack's network.
+#
+# --bare drops hooks, LSP, plugin sync and CLAUDE.md. --mcp-config loads
+# the web-info and local groups from ~/.claude/local-mcp-servers.json
+# (written by stack/mcp-groups/mcp_sync.py) and --strict-mcp-config keeps
+# the others out; repos-ci, ops and mail come with the subagents that
+# --agents passes.
+#
+# --permission-mode manual: auto mode's Bash classifier asks a real
+# Anthropic model, which this proxy does not serve; manual asks instead.
+#
+# CLAUDE_CODE_MAX_CONTEXT_TOKENS: Claude Code does not know the model and
+# would assume 200k; 262144 is thunderx2's OLLAMA_CONTEXT_LENGTH.
+export CLAUDE_CODE_MAX_CONTEXT_TOKENS=262144
+export ANTHROPIC_BASE_URL="http://litellm-claude-proxy:4000"
+export ANTHROPIC_AUTH_TOKEN="${LITELLM_MASTER_KEY:?set in docker-compose.yml}"
+subagents="$(claude-agents-json repos-ci ops mail)" || exit 1
+exec claude --model qwen-thunderx2 --bare \
+  --mcp-config "$HOME/.claude/local-mcp-servers.json" --strict-mcp-config \
+  --agents "$subagents" --permission-mode manual "$@"

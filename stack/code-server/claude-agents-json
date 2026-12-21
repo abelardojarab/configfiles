@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Prints --agents JSON for the named ~/.claude/agents/<name>.md files.
+
+The claude-* wrappers run Claude Code with --strict-mcp-config, which
+skips the MCP servers in agent files' frontmatter but not those of
+agents passed with --agents; this passes the subagents that bring
+repos-ci, ops, mail and minecraft. A copy of the host's
+~/.claude/mcp-helpers/agents-json.
+
+Usage: claude-agents-json repos-ci ops
+"""
+import json
+import os
+import sys
+
+import yaml
+
+
+def agent(name):
+    """Returns the --agents entry for ~/.claude/agents/<name>.md.
+
+    The file starts with a frontmatter block between two "---" lines,
+    and its body is the prompt. The entry has description and prompt;
+    tools, given as a comma-separated string or a YAML list, without
+    empty names or YAML nulls, and left out when none remain; and model
+    and mcpServers, each left out when empty or absent. Raises OSError
+    when the file cannot be read, and ValueError, yaml.YAMLError,
+    KeyError or TypeError when its frontmatter is missing or malformed.
+    """
+    path = os.path.expanduser(f"~/.claude/agents/{name}.md")
+    with open(path) as source:
+        lines = source.read().splitlines(keepends=True)
+    if not lines or lines[0].rstrip("\n") != "---":
+        raise ValueError(f"{path}: no frontmatter on its first line")
+    ends = [i for i, line in enumerate(lines[1:], 1)
+            if line.rstrip("\n") == "---"]
+    if not ends:
+        raise ValueError(f"{path}: frontmatter has no closing ---")
+    front, body = "".join(lines[1:ends[0]]), "".join(lines[ends[0] + 1:])
+    meta = yaml.safe_load(front)
+    entry = {"description": meta["description"], "prompt": body.strip()}
+    tools = meta.get("tools") or []
+    if not isinstance(tools, list):
+        tools = str(tools).split(",")
+    names = [str(tool).strip() for tool in tools if tool is not None]
+    if any(names):
+        entry["tools"] = [name for name in names if name]
+    for key in ("model", "mcpServers"):
+        value = meta.get(key)
+        if value:
+            entry[key] = value
+    return entry
+
+
+if __name__ == "__main__":
+    print(json.dumps({name: agent(name) for name in sys.argv[1:]}))
