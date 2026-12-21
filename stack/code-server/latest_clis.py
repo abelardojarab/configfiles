@@ -91,7 +91,8 @@ def grok():
     """Returns Grok's latest tarball name and SHA-512, in hex.
 
     The version is the main package's latest tag: the platform
-    package's own latest tag lags behind it.
+    package's own latest tag lags behind it. Raises ValueError when the
+    integrity is not SHA-512.
     """
     version = _get_json(f"{_NPM}/grok")["dist-tags"]["latest"]
     dist = _get_json(f"{_NPM}/grok-linux-x64/{version}")["dist"]
@@ -126,7 +127,7 @@ RESOLVERS = (claude, gemini, opencode, grok, codex, copilot)
 def _check(args):
     """Returns args; raises ValueError on a malformed value.
 
-    GROK_SUM must be 128 hex digits and every other *_SUM 64; every
+    GROK_SUM must be 128 hex digits and every other *SUM 64; every
     value must be plain enough to survive the service's word splitting.
     """
     for name, value in args.items():
