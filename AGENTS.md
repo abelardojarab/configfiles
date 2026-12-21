@@ -75,7 +75,7 @@ review-kit/scripts/gate.py
   than fixing the runner: it is part of the gate.
 - `local_review.py` prints each review's round: the commit's reviews since
   the pre-push hook last accepted it (since its first review, before its
-  first push). With a High or Medium finding still open after round 10, stop
+  first push). With a High or Medium finding still open after round 8, stop
   fixing: show the user each open finding with the fix or decline you
   propose, and go on only as the user decides. A decline the user chose
   says so in its reason ("user decided: ..."). The next push starts the

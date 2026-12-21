@@ -77,7 +77,7 @@ trailers excluded: cut what the diff already says and collapse evidence and
 diagrams (`change_hygiene.md` §3).
 
 Every failure is fixed, then the gate is re-run until it exits 0, except that
-with a High or Medium finding still open after round 10 of a commit's AI
+with a High or Medium finding still open after round 8 of a commit's AI
 review (counted since the commit was last pushed, as
 `scripts/local_review.py` prints it), the agent stops and asks the user
 (`AGENTS.md`, "Before pushing"). A re-review reads the previous report and
