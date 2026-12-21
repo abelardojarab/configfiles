@@ -148,14 +148,16 @@ def _check(args):
 def build_args():
     """Returns the --build-arg flags for every tool that resolves.
 
-    A tool that fails (network, HTTP, JSON, a missing field or a
-    malformed value) is reported on stderr and left out.
+    A tool that fails (network, HTTP, JSON, a missing field, a field of
+    the wrong type or a malformed value) is reported on stderr and left
+    out.
     """
     flags = []
     for resolve in RESOLVERS:
         try:
             args = _check(resolve())
-        except (OSError, ValueError, LookupError, TypeError) as error:
+        except (OSError, ValueError, LookupError, TypeError,
+                AttributeError) as error:
             print(f"latest_clis: keeping the Dockerfile pin for "
                   f"{resolve.__name__}: {error}", file=sys.stderr)
             continue

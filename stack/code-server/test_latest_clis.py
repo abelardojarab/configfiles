@@ -111,6 +111,19 @@ class BuildArgsTest(unittest.TestCase):
         args, stderr = self.run_with(replies)
         self.assertEqual((args["GEMINI_SUM"], stderr), (_SHA_TWO, ""))
 
+    # A null where npm should give a string keeps Grok on its pin;
+    # opencode still moves.
+    def test_a_null_grok_integrity_keeps_its_pin_and_opencode_moves(self):
+        replies = _replies()
+        url = f"{_NPM}/grok-linux-x64/1.0.116"
+        metadata = json.loads(replies[url])
+        metadata["dist"]["integrity"] = None
+        replies[url] = json.dumps(metadata).encode()
+        args, stderr = self.run_with(replies)
+        self.assertNotIn("GROK_SUM", args)
+        self.assertIn("OC_TGZ", args)
+        self.assertIn("pin for grok: 'NoneType'", stderr)
+
     # One tool's failure leaves only that tool on its pin.
     def test_a_failing_tool_keeps_its_pin_and_the_others_move(self):
         replies = _replies()
