@@ -40,6 +40,13 @@ instead of picking one silently.
   move or golden or the message has a `Size:` line saying why the commit
   stays whole.
 - Run `<kit>/scripts/cq_sweep.py` on each commit and fix what it prints.
+- Before a commit's first review, check it as the reviewer will: try
+  removing or changing each new check, branch, guard and constant, and
+  add a test for each one that survives; write the message last and
+  check each number and claim in it with a command against the commit;
+  fix in the same commit any comment or doc the change makes stale.
+- When fixing a finding, fix every case of its kind in the commit, and
+  re-read the comments and docs beside what you changed.
 - When a request conflicts with these rules or a lens, say so and
   propose an alternative that fits, instead of doing it silently or
   refusing without one.
@@ -79,8 +86,11 @@ instead of picking one silently.
   propose, and go on only as the user decides. A decline the user chose
   says so in its reason ("user decided: ..."). The next push starts the
   count again.
-- Before asking for review of a stack of more than one commit, run
-  `FULL=1 <kit>/scripts/local_review.py` and then
+- Run fix rounds with plain `local_review.py`: each re-review is then a
+  local-delta review, which raises new High or Medium findings only on
+  changed lines or for a defect that would ship wrong behavior. Before
+  asking for review of a stack of more than one commit, run
+  `FULL=1 <kit>/scripts/local_review.py` once, at the end, and then
   `<kit>/scripts/stack_audit.py`, and fix or decline what the audit reports
   (`common/stack_shape.md` §4).
 - Verify every sentence of the checklist the truth audit prints, then run
