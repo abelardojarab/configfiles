@@ -9,7 +9,7 @@ groups:
   web-info: [fetch, search, brave-search, context7, firecrawl, stocks,
              weather, flights]
   local: [filesystem, office, drawio, jupyter, code, aider-gemini,
-          aider-opus, aider-copilot]
+          aider-opus, aider-copilot, ask-gemini]
   repos-ci: [github, gitlab, jenkins]
   ops: [grafana, homeassistant, kubernetes, slurm, zabbix, portainer,
         elasticsearch, mlflow, minio]
@@ -104,6 +104,17 @@ servers:
     args: *aider
     env: {AIDER_MCP_MODEL: copilot}
     timeout: 1260
+  # Up to 120s starting servers, 300s waiting for aider's lock and 600s
+  # for Gemini, plus 60s to spare.
+  ask-gemini:
+    command: uv
+    args: [run, --quiet, --python, "3.12", --script,
+           /home/abelardojara/workspace/configfiles/stack/ask-gemini/server.py]
+    env:
+      MCP_NETWORK: {host: host, stack: stack}
+      CLI_PROXY_URL: {host: "http://127.0.0.1:8317/v1",
+                      stack: "http://cli-proxy-api:8317/v1"}
+    timeout: 1080
 
   # repos-ci
   github:
