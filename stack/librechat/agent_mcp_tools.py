@@ -63,7 +63,8 @@ ORCHESTRATORS = {
 }
 IMPLEMENTERS = {
     "agent_0xxxow83sEf38S-oaweGj": "Gemini Implementer",
-    "agent_ywQLHBgCnuqi0kDurJsgT": "Qwen Implementer",
+    "agent_ywQLHBgCnuqi0kDurJsgT": "Qwen3 Implementer",
+    "agent_RPZbDo8gnN_1uOfsK4SxD": "Qwen4 Implementer",
 }
 BACKUP_DIR = os.path.expanduser("~/containers/librechat/backups")
 GATEWAY = "http://172.17.0.1"  # host ports bound to the docker bridge
