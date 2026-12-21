@@ -102,6 +102,11 @@ if ! shopt -oq posix && [[ -f /etc/bash_completion ]]; then
   . /etc/bash_completion
 fi
 
+# Local paths (dedup-safe). Before the completion file, which needs the
+# ~/.local/bin fzf: the older /usr/bin one has no --bash option.
+_path_prepend "$HOME/.local/bin"
+_path_prepend "$HOME/.cask/bin"
+
 # Smarter completion: fzf (Ctrl-R/Ctrl-T/Alt-C, **<Tab>), tmux, kubectl/helm/gh, tm.
 if [[ -f "$HOME/workspace/configfiles/dotfiles/.bashrc.completion" ]]; then
   # shellcheck disable=SC1091
@@ -120,10 +125,6 @@ export QT_X11_NO_MITSHM=1
 export QT_QPA_PLATFORM=xcb
 export QT_DEBUG_PLUGINS=0
 export VISUAL=vim; export EDITOR="$VISUAL"
-
-# Local paths (dedup-safe)
-_path_prepend "$HOME/.local/bin"
-_path_prepend "$HOME/.cask/bin"
 
 # Emacs client (prefer system paths if present)
 #
