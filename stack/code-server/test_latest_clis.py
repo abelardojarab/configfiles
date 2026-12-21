@@ -53,6 +53,7 @@ def _replies():
             "tarball": "https://r/-/grok-linux-x64-1.0.116.tgz"}},
         f"{_GITHUB}/openai/codex/{tail}":
             [_release("rust-v0.180.0-alpha.1", codex, prerelease=True),
+             _release("rust-v0.179.1", codex[:1]),
              _release("rust-v0.179.0", codex[:1], digest=_SHA_TWO)],
         f"{_GITHUB}/github/copilot-cli/{tail}":
             [_release("v1.0.130", ["copilot-linux-x64.tar.gz"],
@@ -60,8 +61,8 @@ def _replies():
              _release("v1.0.129", ["copilot-linux-x64.tar.gz"])],
     }
     # The code-mode host's digest differs from the CLI's.
-    replies[f"{_GITHUB}/openai/codex/{tail}"][1]["assets"] += \
-        _release("", codex[1:])["assets"]
+    replies[f"{_GITHUB}/openai/codex/{tail}"][2]["assets"].extend(
+        _release("", codex[1:])["assets"])
     return {url: body.encode() if isinstance(body, str)
             else json.dumps(body).encode()
             for url, body in replies.items()}
@@ -83,8 +84,8 @@ class BuildArgsTest(unittest.TestCase):
         return dict(flag.split("=", 1) for flag in flags[1::2]), \
             stderr.getvalue()
 
-    # Stable releases carrying the asset win over drafts, prereleases
-    # and other products' releases; Grok's hex comes from base64.
+    # Stable releases carrying every asset win over drafts, prereleases,
+    # releases missing one and other products'; Grok's hex is from base64.
     def test_every_tool_resolves_to_its_newest_stable_release(self):
         args, stderr = self.run_with(_replies())
         self.assertEqual(stderr, "")
@@ -164,7 +165,7 @@ class BuildArgsTest(unittest.TestCase):
         self.assertIn("CLAUDE_SUM is not a checksum", stderr)
         self.assertIn("GEMINI_ZIP is not a plain value", stderr)
 
-    # A Grok digest of the wrong algorithm or length is refused.
+    # A Grok digest of another algorithm is refused.
     def test_grok_needs_a_sha512_integrity(self):
         replies = _replies()
         url = f"{_NPM}/grok-linux-x64/1.0.116"
@@ -175,6 +176,28 @@ class BuildArgsTest(unittest.TestCase):
         args, stderr = self.run_with(replies)
         self.assertNotIn("GROK_SUM", args)
         self.assertIn("grok's integrity is not SHA-512", stderr)
+
+    # Replies of the wrong shape keep the pin: a null asset digest, a
+    # null manifest and a SHA-512 integrity of the wrong length.
+    def test_a_reply_of_the_wrong_shape_keeps_the_pin(self):
+        replies = _replies()
+        release = _release("v0.9.0", ["gemini-cli-bundle.zip"])
+        release["assets"][0]["digest"] = None
+        replies[f"{_GITHUB}/google-gemini/gemini-cli/"
+                "releases?per_page=30"] = json.dumps([release]).encode()
+        replies[f"{_CLAUDE}/2.1.9/manifest.json"] = b"null"
+        url = f"{_NPM}/grok-linux-x64/1.0.116"
+        metadata = json.loads(replies[url])
+        metadata["dist"]["integrity"] = "sha512-" + base64.b64encode(
+            b"x" * 32).decode()
+        replies[url] = json.dumps(metadata).encode()
+        args, stderr = self.run_with(replies)
+        for name in ("GEMINI_SUM", "CLAUDE_SUM", "GROK_SUM"):
+            self.assertNotIn(name, args)
+        self.assertIn("OC_TGZ", args)
+        self.assertIn("GEMINI_SUM is not a plain value: ''", stderr)
+        self.assertIn("pin for claude: 'NoneType'", stderr)
+        self.assertIn("GROK_SUM is not a checksum", stderr)
 
     # A name the Dockerfile does not declare would be ignored by the
     # build with only a warning, leaving that tool on its pin for good.
