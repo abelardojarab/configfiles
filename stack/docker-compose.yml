@@ -978,8 +978,9 @@ services:
       - "host.docker.internal:host-gateway"
       - "jaraberrocal.readmyblog.org:host-gateway"
     environment:
-      # The RTX 4090 only, for CUDA, PyTorch and profiling; vLLM holds the
-      # two L4s. By UUID, since indices follow PCI order and can shift.
+      # The RTX 4090 only, for CUDA, PyTorch and profiling, shared with
+      # glimmer, which unloads when idle; vLLM holds the two L4s. By UUID,
+      # since indices follow PCI order and can shift.
       - NVIDIA_VISIBLE_DEVICES=GPU-5d4daa52-e465-858b-2776-9554de351315
       - NVIDIA_DRIVER_CAPABILITIES=compute,utility
       - PUID=501
@@ -1234,6 +1235,64 @@ services:
       --reasoning-parser qwen3
       --speculative-config '{"method": "dflash", "model": "incoai/Qwen3.8-27B-DFlash2", "num_speculative_tokens": 5}'
 
+  # Muse Glimmer 1.5 30B on llama.cpp. Not vLLM: the images with Glimmer
+  # 1.5 need CUDA 13 and the host's 575 driver stops at 12.9. It shares
+  # the RTX 4090 with code-server and Hermes, so it unloads after 10 idle
+  # minutes (18077 -> 1790 MiB used on the card) and takes about 5 seconds to
+  # load again on the next request; /health and /v1/models do not wake it.
+  # llama-server aborts when the model does not fit at wake-up, and Docker
+  # restarts it, so the entrypoint first waits for 17500 MiB free (the
+  # model and 131072 tokens of context take about 16700) instead of
+  # crash-looping beside whatever holds the card.
+  glimmer:
+    # server-cuda12 of 2026-12-21, CUDA 12.8; a digest, so that only an
+    # edit here moves it.
+    image: ghcr.io/ggml-org/llama.cpp@sha256:dea7995daf6923cc6d2379ad9b00486c18115fcc1a7814168b193c5a5261c3b1
+    container_name: glimmer
+    restart: unless-stopped
+    runtime: nvidia
+    ports:
+      - "127.0.0.1:18090:8080"
+    environment:
+      # The RTX 4090, by UUID as in code-server; vLLM holds the two L4s.
+      - NVIDIA_VISIBLE_DEVICES=GPU-5d4daa52-e465-858b-2776-9554de351315
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+    volumes:
+      - ~/containers/glimmer/models:/models:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        min_free_mib=17500
+        # PID 1 ignores SIGTERM without a trap; wait lets the trap run.
+        trap 'exit 0' TERM INT
+        while :; do
+          free_mib="$$(nvidia-smi --query-gpu=memory.free \
+              --format=csv,noheader,nounits)"
+          [ "$$free_mib" -ge "$$min_free_mib" ] && break
+          echo "waiting for $$min_free_mib MiB free on the GPU," \
+              "nvidia-smi says: $$free_mib"
+          sleep 30 & wait $$!
+        done
+        exec /app/llama-server "$$@"
+      - llama-server
+    # Sampling is Meta's recommendation. One slot: a second request waits.
+    command: >
+      --model /models/Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf
+      --alias muse-glimmer-1.5
+      --host 0.0.0.0
+      --port 8080
+      --n-gpu-layers 999
+      --flash-attn on
+      --ctx-size 131072
+      --parallel 1
+      --jinja
+      --temp 1.0
+      --top-p 0.95
+      --top-k 64
+      --min-p 0
+      --sleep-idle-seconds 600
+
   litellm-claude-proxy:
     image: ghcr.io/berriai/litellm:main-stable
     container_name: litellm-claude-proxy
@@ -1332,7 +1391,8 @@ services:
       # so its ncu and nsys wrappers do not run here.
       - /usr/local/cuda-12.9:/usr/local/cuda:ro
     environment:
-      # The RTX 4090 only, as in code-server; vLLM holds the two L4s.
+      # The RTX 4090 only, as in code-server, shared with glimmer; vLLM
+      # holds the two L4s.
       - NVIDIA_VISIBLE_DEVICES=GPU-5d4daa52-e465-858b-2776-9554de351315
       - NVIDIA_DRIVER_CAPABILITIES=compute,utility
       # terminal.env_passthrough in ~/.hermes/config.yaml passes it on to
