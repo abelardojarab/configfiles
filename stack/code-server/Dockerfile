@@ -38,6 +38,10 @@
 # this weekly):
 #   docker compose build --pull code-server
 #   docker compose up -d code-server
+# That keeps the agent CLIs at their pins below. The weekly rebuild also
+# moves them to their latest releases, with the build args that
+# code-server/latest_clis.py prints; to do the same now, run
+#   systemctl --user start code-server-rebuild.service
 FROM linuxserver/code-server:latest
 
 # Lets the weekly rebuild prune this image's old copies and nothing else.

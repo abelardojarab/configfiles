@@ -12,7 +12,13 @@ WorkingDirectory=%h/workspace/configfiles/stack
 # pull the newest linuxserver/code-server, rebuild the tools layer on it,
 # and recreate the container. `up -d` recreates only when the image
 # changed, so a week with no new release does not restart the editor.
-ExecStart=/usr/bin/docker compose build --pull code-server
+# latest_clis.py moves the agent CLIs (Claude Code, Codex, Gemini, Grok,
+# Copilot, opencode) from their Dockerfile pins to their latest releases;
+# a tool it cannot resolve keeps its pin. If the script itself fails,
+# nothing is built. $$ is systemd's escape for the shell's $. The system
+# python3: the first one on PATH may be too old for the script.
+ExecStart=/bin/sh -c 'args=$$(/usr/bin/python3 code-server/latest_clis.py) \
+    && exec /usr/bin/docker compose build --pull $$args code-server'
 ExecStart=/usr/bin/docker compose up -d code-server
 
 # Each rebuild leaves the previous image untagged, and a new base leaves
