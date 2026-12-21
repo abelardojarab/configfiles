@@ -1,0 +1,41 @@
+#!/bin/sh
+# Aider in --architect mode, as the host's aider-orchestrator-* run it:
+# one model plans the change and an editor model writes it. Installed as
+# aider-orchestrator-astra, -laguna and -qwen; the name picks the pair.
+#   astra: GPT-6.2 Astra plans over the ChatGPT plan, and litellm's
+#     gemini-3.8-flash-high (Gemini 4 Neon) edits; aider's openai/
+#     provider reads one OPENAI_API_BASE, so both go through litellm.
+#   laguna, qwen: Ollama's laguna-s-2.1 or thunderx2's qwen4:35b-a3b
+#     plans, and local vLLM's qwen3.8-27b edits. qwen4:35b-a3b reads its
+#     num_ctx, num_predict and window from ~/.aider.model.settings.yml
+#     and ~/.aider.model.metadata.json, as in aider-qwen.
+#
+# --yes-always: runs unattended under -m/--message instead of hanging on
+# a y/n prompt. --no-show-model-warnings: neither model is in aider's
+# model list, and the warning asks an interactive question.
+# --no-detect-urls: keeps a model from making aider fetch every URL-like
+# string it writes.
+name="${0##*/}"
+case "$name" in
+  aider-orchestrator-astra)
+    export OPENAI_API_BASE="http://litellm-claude-proxy:4000/v1"
+    export OPENAI_API_KEY="${LITELLM_MASTER_KEY:?set in docker-compose.yml}"
+    set -- --model openai/gpt-6.2-astra \
+      --editor-model openai/gemini-3.8-flash-high "$@" ;;
+  aider-orchestrator-laguna | aider-orchestrator-qwen)
+    if [ "$name" = aider-orchestrator-laguna ]; then
+      export OLLAMA_API_BASE="http://192.168.3.13:11434"
+      set -- --model "ollama_chat/laguna-s-2.1:ud-q4_k_xl" "$@"
+    else
+      export OLLAMA_API_BASE="http://100.93.48.70:11434"
+      set -- --model "ollama_chat/qwen4:35b-a3b" "$@"
+    fi
+    export OPENAI_API_BASE="http://vllm:8000/v1"
+    export OPENAI_API_KEY=not-needed  # vLLM checks no key
+    set -- --editor-model openai/qwen3.8-27b "$@" ;;
+  *)
+    echo "$name: run it as aider-orchestrator-astra, -laguna or -qwen" >&2
+    exit 2 ;;
+esac
+exec aider --architect --yes-always --no-show-model-warnings \
+  --no-detect-urls "$@"

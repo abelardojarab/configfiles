@@ -1,0 +1,13 @@
+#!/bin/sh
+# Aider on thunderx2's Ollama qwen4:35b-a3b, as the host's aider-qwen,
+# over Tailscale. The model's num_ctx and num_predict come from
+# ~/.aider.model.settings.yml and its window from
+# ~/.aider.model.metadata.json, copies of the host's in /config.
+#
+# --no-show-model-warnings: the model is not in aider's known-models
+# list, so without it every run stops at an interactive "Open
+# documentation url?" prompt. --no-detect-urls: keeps a model from making
+# aider fetch every URL-like string it writes into the chat.
+export OLLAMA_API_BASE="http://100.93.48.70:11434"
+exec aider --model "ollama_chat/qwen4:35b-a3b" \
+  --no-show-model-warnings --no-detect-urls "$@"

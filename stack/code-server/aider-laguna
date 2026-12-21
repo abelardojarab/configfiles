@@ -1,0 +1,10 @@
+#!/bin/sh
+# Aider on ubuntu03's Ollama laguna-s-2.1, as the host's aider-laguna.
+#
+# --no-show-model-warnings: the model is not in aider's known-models
+# list, so without it every run stops at an interactive "Open
+# documentation url?" prompt. --no-detect-urls: keeps a model from making
+# aider fetch every URL-like string it writes into the chat.
+export OLLAMA_API_BASE="http://192.168.3.13:11434"
+exec aider --model "ollama_chat/laguna-s-2.1:ud-q4_k_xl" \
+  --no-show-model-warnings --no-detect-urls "$@"
