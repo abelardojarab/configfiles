@@ -60,11 +60,13 @@ ORCHESTRATORS = {
     "agent_dHBQk5IXAyMXvWUj3rtqz": "Gemini Orchestrator",
     "agent_87lBCC_B3BQkWQuA-EXdw": "Qwen (thunderx2) Orchestrator",
     "agent_Q0BKWovVyN4CW9H20TcV-": "Astra Orchestrator",
+    "agent_gLm15OrcH4090wRn3Ys8Ub": "Glimmer Orchestrator",
 }
 IMPLEMENTERS = {
     "agent_0xxxow83sEf38S-oaweGj": "Gemini Implementer",
     "agent_ywQLHBgCnuqi0kDurJsgT": "Qwen3 Implementer",
     "agent_RPZbDo8gnN_1uOfsK4SxD": "Qwen4 Implementer",
+    "agent_gLm15ImpL4090xKq7Zt2Va": "Glimmer Implementer",
 }
 BACKUP_DIR = os.path.expanduser("~/containers/librechat/backups")
 GATEWAY = "http://172.17.0.1"  # host ports bound to the docker bridge
