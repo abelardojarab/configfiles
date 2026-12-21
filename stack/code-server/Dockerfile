@@ -266,8 +266,8 @@ RUN curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg \
 ARG CLAUDE_GCS=https://storage.googleapis.com
 ARG CLAUDE_BUCKET=claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819
 ARG CLAUDE_URL=${CLAUDE_GCS}/${CLAUDE_BUCKET}/claude-code-releases
-ARG CLAUDE_VERSION=2.1.325
-ARG CLAUDE_SUM=0dc4f4a9a165fc60746d7ae8489712e5fc352f1e7ad4eb22e7141bd0812eb0cf
+ARG CLAUDE_VERSION=2.1.353
+ARG CLAUDE_SUM=6c8bbf41f69362e84ab62bfc261cd6d191de8c8c004fe4c4a93774e4c08df399
 ENV DISABLE_AUTOUPDATER=1
 RUN curl -fsSL -o /tmp/claude \
       "${CLAUDE_URL}/${CLAUDE_VERSION}/linux-x64/claude" \
@@ -280,8 +280,8 @@ RUN curl -fsSL -o /tmp/claude \
 # the Node linked into /usr/local/bin below. It signs in through Google
 # and keeps the token in ~/.gemini/oauth_creds.json on /config.
 ARG GEMINI_URL=https://github.com/google-gemini/gemini-cli/releases/download
-ARG GEMINI_ZIP=v0.64.0/gemini-cli-bundle.zip
-ARG GEMINI_SUM=9d4ad33d15dcf35098919c69eb9d98b6dc640567f141d6fc4f8f053c8cbd8dae
+ARG GEMINI_ZIP=v0.73.0/gemini-cli-bundle.zip
+ARG GEMINI_SUM=e938d0f8867f18a0a04597252dc7cc65d3a1ee784d5e243605a21223ca147d16
 RUN curl -fsSL -o /tmp/gemini.zip "${GEMINI_URL}/${GEMINI_ZIP}" \
  && echo "${GEMINI_SUM}  /tmp/gemini.zip" | sha256sum -c - \
  && unzip -q /tmp/gemini.zip -d /opt/gemini-cli \
@@ -331,16 +331,16 @@ RUN curl -fsSL -o /tmp/grok.tgz "${GROK_URL}/${GROK_TGZ}" \
 # /etc/codex/config.toml, the system config Codex reads beneath
 # ~/.codex/config.toml. `codex login` signs it in to ChatGPT or with an
 # OpenAI API key; it keeps its state in ~/.codex on /config.
-ARG CODEX_URL=https://github.com/openai/codex/releases/download/rust-v0.173.0
+ARG CODEX_URL=https://github.com/openai/codex/releases/download/rust-v0.179.0
 ARG CODEX_TGZ=codex-x86_64-unknown-linux-musl.tar.gz
-ARG CODEX_SUM=9f2e6e3cc1979d74c262aab702db9c1140d3c7480594e7bc02955544ccd24619
+ARG CODEX_SUM=8b465d21c85547983e2b4c789f5c05075b746fcff7cd67455b65481c78c93e74
 # Models Codex runs in code mode (tool_mode code_mode_only in its model
 # list, such as gpt-6.2-astra) make their tool calls, MCP tools included,
 # through this separate host binary; without it those calls fail with
 # "failed to spawn code-mode host". It comes from the same release URL
 # (the H in CODEX_HTGZ and CODEX_HSUM is for host).
 ARG CODEX_HTGZ=codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz
-ARG CODEX_HSUM=637c7ff464ad1fc2bc5f21cafb4ceef4a638f9d247f762b754d295bb10faa61d
+ARG CODEX_HSUM=38d6eed0a9bd7c7aad9d038c9a9c3bad36edf669b9523aec4723abef11b3763a
 RUN curl -fsSL -o /tmp/codex.tgz "${CODEX_URL}/${CODEX_TGZ}" \
  && echo "${CODEX_SUM}  /tmp/codex.tgz" | sha256sum -c - \
  && tar -C /tmp -xzf /tmp/codex.tgz codex-x86_64-unknown-linux-musl \
