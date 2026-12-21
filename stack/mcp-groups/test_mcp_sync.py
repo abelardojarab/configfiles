@@ -410,14 +410,14 @@ TOOL = {"command": "npx", "args": ["-y", "tool"],
 class BuildEntryTest(unittest.TestCase):
 
     def test_inline_http_writes_the_value_and_the_network_url(self):
-        entry = mcp_sync._build_entry("site", SITE, INLINE, SECRETS)
+        entry = mcp_sync.build_entry("site", SITE, INLINE, SECRETS)
         self.assertEqual(entry["url"], "http://s/mcp")
         self.assertEqual(entry["headers"],
                          {"Authorization": "Bearer t0k", "X-Mode": "ro"})
         self.assertEqual(entry["timeout"], 120)
 
     def test_helper_http_leaves_secret_headers_to_the_helpers(self):
-        entry = mcp_sync._build_entry("site", SITE, HELPER, SECRETS)
+        entry = mcp_sync.build_entry("site", SITE, HELPER, SECRETS)
         self.assertEqual(entry["headers"], {"X-Mode": "ro"})
         self.assertEqual(entry["secret_headers"],
                          {"Authorization": "Bearer ${TOKEN}"})
@@ -426,42 +426,42 @@ class BuildEntryTest(unittest.TestCase):
         for secrets in ({}, {"TOKEN": ""}):
             with self.subTest(secrets=secrets):
                 with self.assertRaisesRegex(ValueError, "TOKEN is not set"):
-                    mcp_sync._build_entry("site", SITE, INLINE, secrets)
+                    mcp_sync.build_entry("site", SITE, INLINE, secrets)
 
     def test_inline_stdio_writes_the_value_and_no_npm_cache_unset(self):
-        entry = mcp_sync._build_entry("tool", TOOL, INLINE, SECRETS)
+        entry = mcp_sync.build_entry("tool", TOOL, INLINE, SECRETS)
         self.assertEqual((entry["command"], entry["args"]),
                          ("npx", ["-y", "tool"]))
         self.assertEqual(entry["env"], {"KEY": "k3y", "URL": "s"})
 
     def test_helper_stdio_runs_through_with_env_with_the_npm_cache(self):
-        entry = mcp_sync._build_entry("tool", TOOL, HELPER, SECRETS)
+        entry = mcp_sync.build_entry("tool", TOOL, HELPER, SECRETS)
         self.assertEqual(entry["command"], mcp_sync._HELPERS + "/with-env")
         self.assertEqual(entry["args"], ["KEY", "--", "npx", "-y", "tool"])
         self.assertEqual(entry["env"], {"NPM_CONFIG_CACHE": "/cache",
                                         "URL": "h"})
 
     def test_a_command_without_args_gets_an_empty_list(self):
-        entry = mcp_sync._build_entry("tool", {"command": "uvx"}, INLINE, {})
+        entry = mcp_sync.build_entry("tool", {"command": "uvx"}, INLINE, {})
         self.assertEqual(entry["args"], [])
 
     def test_npm_cache_is_for_npx_only(self):
         spec = {"command": "uvx", "args": ["tool"]}
-        entry = mcp_sync._build_entry("tool", spec, HELPER, SECRETS)
+        entry = mcp_sync.build_entry("tool", spec, HELPER, SECRETS)
         self.assertEqual(entry["env"], {})
 
     def test_helper_leaves_servers_without_secrets_as_they_are(self):
-        tool = mcp_sync._build_entry("tool", {"command": "uvx", "args": ["t"]},
+        tool = mcp_sync.build_entry("tool", {"command": "uvx", "args": ["t"]},
                                     HELPER, SECRETS)
         self.assertEqual((tool["command"], tool["args"]), ("uvx", ["t"]))
-        site = mcp_sync._build_entry("site", {"url": "http://h/mcp"}, HELPER,
+        site = mcp_sync.build_entry("site", {"url": "http://h/mcp"}, HELPER,
                                     SECRETS)
         self.assertNotIn("secret_headers", site)
 
     def test_helper_stdio_refuses_a_renamed_secret(self):
         spec = dict(TOOL, env={"API_KEY": "${KEY}"})
         with self.assertRaisesRegex(ValueError, "cannot set API_KEY"):
-            mcp_sync._build_entry("tool", spec, HELPER, SECRETS)
+            mcp_sync.build_entry("tool", spec, HELPER, SECRETS)
 
 
 class JsonEntryTest(unittest.TestCase):
@@ -619,11 +619,11 @@ class OpencodeTest(unittest.TestCase):
 
     def test_env_style_writes_env_references_and_names_them(self):
         client = dict(INLINE, secrets="env")
-        site = mcp_sync._build_entry("site", SITE, client, {})
+        site = mcp_sync.build_entry("site", SITE, client, {})
         self.assertEqual(site["headers"]["Authorization"],
                          "Bearer {env:TOKEN}")
         self.assertEqual(site["env_vars"], ["TOKEN"])
-        tool = mcp_sync._build_entry("tool", TOOL, client, {})
+        tool = mcp_sync.build_entry("tool", TOOL, client, {})
         self.assertEqual(tool["env"], {"KEY": "{env:KEY}", "URL": "s"})
         self.assertEqual(tool["env_vars"], ["KEY"])
 
@@ -853,7 +853,7 @@ class EnvSecretsTest(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w", suffix=".env") as env:
             env.write("# A=comment\n\nTOKEN=a=b\nEMPTY=\n")
             env.flush()
-            self.assertEqual(mcp_sync._env_secrets(env.name),
+            self.assertEqual(mcp_sync.env_secrets(env.name),
                              {"TOKEN": "a=b", "EMPTY": ""})
 
 
@@ -895,7 +895,7 @@ class MainTest(unittest.TestCase):
             with open(path, "w") as out:
                 yaml.safe_dump(manifest, out)
             with mock.patch.object(mcp_sync, "_MANIFEST", path), \
-                    mock.patch.object(mcp_sync, "_env_secrets",
+                    mock.patch.object(mcp_sync, "env_secrets",
                                       return_value={}), \
                     mock.patch("sys.stdout", new_callable=io.StringIO):
                 self.assertEqual(
@@ -915,7 +915,7 @@ class MainTest(unittest.TestCase):
             with open(path, "w") as out:
                 yaml.safe_dump(manifest, out)
             with mock.patch.object(mcp_sync, "_MANIFEST", path), \
-                    mock.patch.object(mcp_sync, "_env_secrets",
+                    mock.patch.object(mcp_sync, "env_secrets",
                                       return_value={}), \
                     mock.patch("sys.stdout", new_callable=io.StringIO) as out:
                 self.assertEqual(mcp_sync.main(["mcp_sync.py", "sync"]), 0)

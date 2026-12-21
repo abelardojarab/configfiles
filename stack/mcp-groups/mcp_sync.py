@@ -361,7 +361,7 @@ def _helper_header(server, secret):
                      % (server, ", ".join(sorted(secret)), own))
 
 
-def _build_entry(server, spec, client, secrets):
+def build_entry(server, spec, client, secrets):
     """Returns the entry a client gets for a server, in a neutral form.
 
     An HTTP entry has url and headers, plus secret_headers (each value
@@ -584,7 +584,7 @@ def _env_notes(client, entries):
     if not client.get("env_file"):
         return []
     try:
-        have = _env_secrets(os.path.expanduser(client["env_file"]))
+        have = env_secrets(os.path.expanduser(client["env_file"]))
     except FileNotFoundError:
         have = {}
     return ["  set %s in %s" % (name, client["env_file"])
@@ -666,7 +666,7 @@ def sync(manifest, secrets, apply):
         entries, shaped = {}, {}
         for server in missing:
             try:
-                entry = _build_entry(server, servers[server], client, secrets)
+                entry = build_entry(server, servers[server], client, secrets)
                 shaped[server] = shape(server, entry)
             except ValueError as error:
                 print("%s: cannot build %s: %s" % (name, server, error))
@@ -693,8 +693,8 @@ def sync(manifest, secrets, apply):
     return status
 
 
-def _env_secrets(path=_ENV_FILE):
-    """Returns {VAR: value} for each VAR=value line of stack/.env."""
+def env_secrets(path=_ENV_FILE):
+    """Returns {VAR: value} for each VAR=value line of path (stack/.env)."""
     secrets = {}
     with open(path) as env:
         for line in env:
@@ -704,16 +704,22 @@ def _env_secrets(path=_ENV_FILE):
     return secrets
 
 
+def load_manifest():
+    """Returns manifest.yaml, validated; raises ValueError if invalid."""
+    with open(_MANIFEST) as source:
+        manifest = yaml.safe_load(source)
+    validate(manifest)
+    return manifest
+
+
 def main(argv):
     args = argv[1:]
     if args not in (["check"], ["sync"], ["sync", "--apply"]):
         print(_USAGE, file=sys.stderr)
         return 2
-    with open(_MANIFEST) as source:
-        manifest = yaml.safe_load(source)
-    validate(manifest)
+    manifest = load_manifest()
     if args != ["check"]:
-        return sync(manifest, _env_secrets(), apply="--apply" in args)
+        return sync(manifest, env_secrets(), apply="--apply" in args)
     return check(manifest)
 
 
