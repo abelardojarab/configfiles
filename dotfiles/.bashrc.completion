@@ -1,0 +1,133 @@
+# shellcheck shell=bash disable=SC1090,SC2207
+# Smarter completion: readline tweaks, cached completions for kubectl/helm/gh,
+# a tmux completion (tmux ships none), fzf key bindings and ** completion,
+# and `tm`, an fzf tmux session switcher. Sourced from ~/.bashrc.
+
+#### Readline ##################################################################
+bind "set colored-stats on"                # color candidates like ls
+bind "set colored-completion-prefix on"    # highlight the part already typed
+bind "set visible-stats on"                # / @ * suffixes
+bind "set mark-symlinked-directories on"
+bind "set skip-completed-text on"          # completing mid-word does not duplicate text
+bind "set menu-complete-display-prefix on"
+bind '"\e[Z": menu-complete'               # Shift-Tab cycles through candidates
+
+#### Generated completions, cached #############################################
+# `tool completion bash` costs ~0.2s each; regenerate only when the binary changes.
+_comp_cache="${XDG_CACHE_HOME:-$HOME/.cache}/bash-completion-gen"
+mkdir -p "$_comp_cache"
+_comp_cached() { # name, then the command that prints the completion script
+  local name=$1 bin f
+  shift
+  bin=$(command -v "$name") || return
+  f="$_comp_cache/$name.bash"
+  if [[ ! -s $f || $bin -nt $f ]]; then
+    "$@" >"$f" 2>/dev/null || { rm -f "$f"; return; }
+  fi
+  . "$f"
+}
+_comp_cached kubectl kubectl completion bash
+_comp_cached helm helm completion bash
+_comp_cached gh gh completion -s bash
+unset -f _comp_cached
+unset _comp_cache
+
+alias k=kubectl
+declare -F __start_kubectl >/dev/null && complete -o default -F __start_kubectl k
+
+#### tmux ######################################################################
+# Commands and their aliases come from tmux itself; -t/-s complete live
+# sessions, session:window targets and panes.
+_tmux_complete() {
+  local cur=${COMP_WORDS[COMP_CWORD]} prev=${COMP_WORDS[COMP_CWORD-1]} i cmd=
+  for ((i = 1; i < COMP_CWORD; i++)); do
+    [[ ${COMP_WORDS[i]} != -* && ${COMP_WORDS[i-1]} != -[LSf] ]] && { cmd=${COMP_WORDS[i]}; break; }
+  done
+  case $prev in
+    -t | -s)
+      local targets
+      case $cmd in
+        *pane* | send-keys | send | capturep | splitw | selectp | killp | resizep | respawnp)
+          targets=$(tmux list-panes -a -F '#{session_name}:#{window_index}.#{pane_index}' 2>/dev/null) ;;
+        *window* | selectw | killw | linkw | movew | neww | renamew | respawnw | swapw | unlinkw)
+          targets=$(tmux list-windows -a -F '#{session_name}:#{window_index}' 2>/dev/null) ;;
+        *)
+          targets=$(tmux list-sessions -F '#{session_name}' 2>/dev/null) ;;
+      esac
+      local IFS=$'\n'
+      COMPREPLY=($(compgen -W "$targets" -- "$cur"))
+      return ;;
+    -f) COMPREPLY=($(compgen -f -- "$cur")); return ;;
+    -c) COMPREPLY=($(compgen -d -- "$cur")); return ;;
+  esac
+  if [[ -z $cmd ]]; then
+    COMPREPLY=($(compgen -W "$(tmux list-commands -F '#{command_list_name} #{command_list_alias}' 2>/dev/null)" -- "$cur"))
+  fi
+}
+complete -o default -F _tmux_complete tmux
+
+# tm: pick a tmux session with fzf (preview shows its screen); a name with no
+# match creates it. Works inside tmux (switch) and outside (attach).
+tm() {
+  local s
+  if [[ -n $1 ]]; then
+    s=$1
+  else
+    s=$(tmux list-sessions -F '#{session_name}' 2>/dev/null |
+      fzf --height=60% --reverse --print-query --prompt='tmux> ' \
+        --preview 'tmux capture-pane -ep -t {}' --preview-window=right:65% | tail -1)
+  fi
+  [[ -z $s ]] && return
+  tmux has-session -t="$s" 2>/dev/null || tmux new-session -ds "$s" || return
+  if [[ -n $TMUX ]]; then tmux switch-client -t "$s"; else tmux attach -t "$s"; fi
+}
+_tm_complete() {
+  local IFS=$'\n'
+  COMPREPLY=($(compgen -W "$(tmux list-sessions -F '#{session_name}' 2>/dev/null)" -- "${COMP_WORDS[COMP_CWORD]}"))
+}
+complete -F _tm_complete tm
+
+#### fzf #######################################################################
+# Ctrl-R history, Ctrl-T insert a file, Alt-C cd into a directory, and
+# `<cmd> **<Tab>` fuzzy completion (files, dirs, kill <pid>, ssh <host>, ...).
+if command -v fzf >/dev/null 2>&1; then
+  _fd=$(command -v fd || command -v fdfind)
+  _bat=$(command -v bat || command -v batcat)
+  export FZF_DEFAULT_OPTS='--height=40% --layout=reverse --border --info=inline'
+  if [[ -n $_fd ]]; then
+    export FZF_DEFAULT_COMMAND="$_fd --type f --hidden --follow --exclude .git"
+    export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
+    export FZF_ALT_C_COMMAND="$_fd --type d --hidden --follow --exclude .git"
+    _fzf_compgen_path() { "$_fd" --hidden --follow --exclude .git . "$1"; }
+    _fzf_compgen_dir() { "$_fd" --type d --hidden --follow --exclude .git . "$1"; }
+  fi
+  if [[ -n $_bat ]]; then
+    export FZF_CTRL_T_OPTS="--preview '$_bat --color=always --style=numbers --line-range=:200 {} 2>/dev/null || tree -C -L 2 {}'"
+  fi
+  export FZF_ALT_C_OPTS="--preview 'tree -C -L 2 {} | head -100'"
+  export FZF_CTRL_R_OPTS="--preview 'echo {}' --preview-window=down:3:wrap:hidden --bind '?:toggle-preview'"
+  eval "$(fzf --bash)"
+  # Up/Down keep prefix-matching history (~/.inputrc); Ctrl-R is the fuzzy one.
+
+  # ** completion for tmux targets and tm: `tmux attach -t **<Tab>`, `tm **<Tab>`.
+  _fzf_complete_tmux() {
+    _fzf_complete --prompt='tmux> ' --preview 'tmux capture-pane -ep -t {1}' -- "$@" < <(
+      tmux list-windows -a -F '#{session_name}:#{window_index} #{window_name}' 2>/dev/null)
+  }
+  _fzf_complete_tmux_post() { awk '{print $1}'; }
+  _fzf_complete_tm() {
+    _fzf_complete --prompt='tmux> ' --preview 'tmux capture-pane -ep -t {}' -- "$@" < <(
+      tmux list-sessions -F '#{session_name}' 2>/dev/null)
+  }
+  # Keep the plain completions above; hand over to fzf only on the ** trigger.
+  _tmux_or_fzf() {
+    if [[ ${COMP_WORDS[COMP_CWORD]} == *"${FZF_COMPLETION_TRIGGER-**}" ]]; then
+      "_fzf_complete_${COMP_WORDS[0]##*/}" "$@"
+    else
+      "_${COMP_WORDS[0]##*/}_complete" "$@"
+    fi
+  }
+  complete -o default -F _tmux_or_fzf tmux
+  complete -F _tmux_or_fzf tm
+  unset _fd _bat
+fi

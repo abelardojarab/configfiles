@@ -102,6 +102,12 @@ if ! shopt -oq posix && [[ -f /etc/bash_completion ]]; then
   . /etc/bash_completion
 fi
 
+# Smarter completion: fzf (Ctrl-R/Ctrl-T/Alt-C, **<Tab>), tmux, kubectl/helm/gh, tm.
+if [[ -f "$HOME/workspace/configfiles/dotfiles/.bashrc.completion" ]]; then
+  # shellcheck disable=SC1091
+  . "$HOME/workspace/configfiles/dotfiles/.bashrc.completion"
+fi
+
 #### Environment / tooling #####################################################
 export SW="$HOME/sw"
 export CTEST_OUTPUT_ON_FAILURE=1
