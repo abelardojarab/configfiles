@@ -278,3 +278,17 @@ clients:
     network: stack
     groups: all
     secrets: inline
+  # code-server's copies of claude-wrappers and claude-orchestrators.
+  claude-code-server-wrappers:
+    path: ~/containers/code-server/config/.claude/local-mcp-servers.json
+    format: claude
+    network: stack
+    groups: [web-info, local]
+    secrets: inline
+  claude-code-server-orchestrators:
+    path: "~/containers/code-server/config/.claude/\
+      local-mcp-servers-orchestrator.json"
+    format: claude
+    network: stack
+    groups: [web-info, local]
+    secrets: inline
