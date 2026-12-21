@@ -4,6 +4,7 @@ Run from stack/code-server: python3 -m unittest test_latest_clis
 """
 import base64
 import contextlib
+import http.client
 import io
 import json
 import pathlib
@@ -136,6 +137,17 @@ class BuildArgsTest(unittest.TestCase):
         self.assertIn("GEMINI_ZIP", args)
         self.assertIn("pin for claude: HTTP 404", stderr)
         self.assertIn("pin for copilot: no stable release", stderr)
+
+    # A truncated reply raises no OSError from http.client; it must
+    # still leave each tool on its pin rather than stop the build.
+    def test_a_broken_http_reply_keeps_every_pin(self):
+        stderr = io.StringIO()
+        broken = http.client.IncompleteRead(b"partial")
+        with mock.patch.object(latest_clis.urllib.request, "urlopen",
+                               side_effect=broken), \
+                contextlib.redirect_stderr(stderr):
+            self.assertEqual(latest_clis.build_args(), [])
+        self.assertEqual(stderr.getvalue().count(": IncompleteRead: "), 6)
 
     # A malformed checksum or a value with a space is not passed on.
     def test_a_malformed_value_keeps_the_pin(self):

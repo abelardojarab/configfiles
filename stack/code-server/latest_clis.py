@@ -15,6 +15,7 @@ comes from PyPI by version alone.
 Usage: latest_clis.py
 """
 import base64
+import http.client
 import json
 import re
 import sys
@@ -33,11 +34,18 @@ _PLAIN = re.compile(r"[A-Za-z0-9._/:-]+")
 
 
 def _fetch(url):
-    """Returns the body at url; raises OSError when it cannot be read."""
+    """Returns the body at url; raises OSError when it cannot be read.
+
+    http.client's errors for a truncated or garbled reply, or a bad URL,
+    are not OSErrors, so they are raised as one.
+    """
     request = urllib.request.Request(
         url, headers={"User-Agent": "code-server-rebuild"})
-    with urllib.request.urlopen(request, timeout=30) as reply:
-        return reply.read()
+    try:
+        with urllib.request.urlopen(request, timeout=30) as reply:
+            return reply.read()
+    except http.client.HTTPException as error:
+        raise OSError(f"{type(error).__name__}: {error}") from error
 
 
 def _get_json(url):
