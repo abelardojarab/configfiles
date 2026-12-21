@@ -78,7 +78,7 @@ def _github(repo, names):
     raise LookupError(f"no stable release of {repo} has {names}")
 
 
-def claude():
+def _claude():
     """Returns Claude Code's latest version and its manifest's SHA-256."""
     version = _fetch(f"{_CLAUDE}/latest").decode().strip()
     manifest = _get_json(f"{_CLAUDE}/{version}/manifest.json")
@@ -86,21 +86,21 @@ def claude():
             "CLAUDE_SUM": manifest["platforms"]["linux-x64"]["checksum"]}
 
 
-def gemini():
+def _gemini():
     """Returns the Gemini CLI's latest bundle path and SHA-256."""
     name = "gemini-cli-bundle.zip"
     tag, sums = _github("google-gemini/gemini-cli", [name])
     return {"GEMINI_ZIP": f"{tag}/{name}", "GEMINI_SUM": sums[name]}
 
 
-def opencode():
+def _opencode():
     """Returns opencode's latest tarball path and SHA-256."""
     name = "opencode-linux-x64.tar.gz"
     tag, sums = _github("anomalyco/opencode", [name])
     return {"OC_TGZ": f"{tag}/{name}", "OC_SUM": sums[name]}
 
 
-def grok():
+def _grok():
     """Returns Grok's latest tarball name and SHA-512, in hex.
 
     The version is the main package's latest tag: the platform
@@ -117,7 +117,7 @@ def grok():
             "GROK_SUM": digest.hex()}
 
 
-def codex():
+def _codex():
     """Returns Codex's latest release URL and both binaries' SHA-256s."""
     cli = "codex-x86_64-unknown-linux-musl.tar.gz"
     host = "codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz"
@@ -127,14 +127,17 @@ def codex():
             "CODEX_SUM": sums[cli], "CODEX_HSUM": sums[host]}
 
 
-def copilot():
+def _copilot():
     """Returns the Copilot CLI's latest tarball path and SHA-256."""
     name = "copilot-linux-x64.tar.gz"
     tag, sums = _github("github/copilot-cli", [name])
     return {"COPILOT_TGZ": f"{tag}/{name}", "COPILOT_SUM": sums[name]}
 
 
-RESOLVERS = (claude, gemini, opencode, grok, codex, copilot)
+# (name in the stderr line, resolver) for each tool.
+_RESOLVERS = (("claude", _claude), ("gemini", _gemini),
+              ("opencode", _opencode), ("grok", _grok), ("codex", _codex),
+              ("copilot", _copilot))
 
 
 def _check(args):
@@ -161,13 +164,13 @@ def build_args():
     out.
     """
     flags = []
-    for resolve in RESOLVERS:
+    for tool, resolve in _RESOLVERS:
         try:
             args = _check(resolve())
         except (OSError, ValueError, LookupError, TypeError,
                 AttributeError) as error:
             print(f"latest_clis: keeping the Dockerfile pin for "
-                  f"{resolve.__name__}: {error}", file=sys.stderr)
+                  f"{tool}: {error}", file=sys.stderr)
             continue
         for name, value in args.items():
             flags += ["--build-arg", f"{name}={value}"]
