@@ -139,6 +139,8 @@ class WrapperTest(unittest.TestCase):
                 self.assertEqual(runs, [
                     f"{self.bin}/timeout -k 10s -- {duration} "
                     + whole[len(f"{self.bin}/"):]])
+                # Only through timeout, never again after it.
+                self.assertEqual(self.claude_runs(log), [])
 
     def test_interactive_or_p_after_dashes_runs_claude_directly(self):
         for args in ((), ("--", "-p")):
