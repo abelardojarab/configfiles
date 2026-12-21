@@ -85,14 +85,18 @@ and the passes that found it. With no findings, list what each pass checked.
 {{PREVIOUS}}
 
 When a previous review is shown above, it reviewed an earlier version of this
-commit (same subject), and the author has since changed it. Converge with it:
+commit (same subject), or this version in a local-delta pass that FULL=1 now
+repeats whole. Converge with it:
 for each of its High and Medium findings, say in your report whether it is
 fixed at {{SHORT}}. Copy each entry it lists under `## Declined` into your
 report's `## Declined` section with its reason, and do not raise it again,
-unless the decline's reason is false at {{SHORT}}. Raise a new High or Medium
-finding only on lines changed since that review, or for a defect it missed
-that would ship wrong behavior; report anything else as Low. If the previous
-review is about a different change, ignore it.
+unless the decline's reason is false at {{SHORT}}. In a local-delta review,
+raise a new High or Medium finding only on lines changed since that review,
+or for a defect it missed that would ship wrong behavior; report anything
+else as Low. In a full review, review every line at its real severity, but
+do not ask to undo what the previous review asked for and the author did:
+if you disagree with it, say so as a Low finding that names both. If the
+previous review is about a different change, ignore it.
 
 ## Changes since the previous review ({{MODE}})
 

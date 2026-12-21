@@ -40,8 +40,9 @@ so the gate judges the report text as before.
 {{DELTA}} holds what changed since the commit the previous report reviewed
 (named in its provenance line): a diff when both versions sit on the same
 parent, else a range-diff. The review is then a local-delta review, else a
-full one ({{MODE}}). FULL=1 reviews every commit whole, without {{PREVIOUS}},
-and replaces a saved report that was not a full review.
+full one ({{MODE}}). FULL=1 reviews every commit whole, still with
+{{PREVIOUS}} (a merge excepted), and replaces a saved report that was not a
+full review.
 
 Each new report's second line and status line give its mode and round: 1 +
 the commit's earlier reviews since the last version the pre-push hook
@@ -78,6 +79,8 @@ NO_LENSES = "(no lenses directory)"
 NO_CHECKS = "(no checks file)"
 NO_PREVIOUS = "(no earlier review of this commit)"
 NO_DELTA = "(full review: no earlier reviewed version of this commit to diff)"
+_NO_DELTA_FULL = ("(full review, FULL=1: the whole commit is reviewed again; "
+                  "the previous review above still applies)")
 # Past this many reviews of a commit since its last push, the user decides on
 # the findings still open: more rounds of fixing rarely close them.
 ROUND_CAP = 8
@@ -204,7 +207,14 @@ def review(commit, ctx):
         problem = "not a full review"
     if problem is None:
         return "up to date (%s)" % path
-    if problem != "missing":
+    replaced = None
+    if problem == "not a full review":
+        # FULL=1 over this version's delta report: that report holds the
+        # newest declines, so the full pass reads it as the previous one.
+        # It stays on disk until the new report replaces it, so a failed
+        # run loses nothing.
+        replaced = read_text(path).strip()
+    elif problem != "missing":
         # Hand-written or truncated: review for real.
         os.remove(path)
     msg = kit.message(commit)
@@ -230,12 +240,16 @@ def review(commit, ctx):
     reports = earlier_reports(ctx["state"], kit.subject(msg),
                               ctx["stack_fps"])
     round_no = round_number(ctx["state"], reports)
-    previous, delta = NO_PREVIOUS, None
+    previous, delta, no_delta = NO_PREVIOUS, None, NO_DELTA
     # A range-diff skips merges, so a merge's delta would hide the resolution.
-    if reports and not ctx["full"] and kit.parent_count(commit) < 2:
-        previous = read_text(reports[-1][0]).strip()
+    # FULL=1 still shows the previous review, so its declines hold and the
+    # whole-commit pass does not reverse what it asked for.
+    if (replaced or reports) and kit.parent_count(commit) < 2:
+        previous = replaced or read_text(reports[-1][0]).strip()
         reviewed = kit.PROVENANCE_RE.match(previous.splitlines()[0])
-        if reviewed:
+        if ctx["full"]:
+            no_delta = _NO_DELTA_FULL
+        elif reviewed:
             delta = delta_since(reviewed.group(1), commit)
     mode = "full" if delta is None else "local-delta"
     claims = NO_VERIFIER
@@ -251,7 +265,7 @@ def review(commit, ctx):
         prompt = fill(ctx["review_template"],
                       dict(values, CLAIMS=claims, LENSES=lenses, RULES=lenses,
                            CHECKS=ctx["checks"], PREVIOUS=previous,
-                           MODE=mode, DELTA=(NO_DELTA if delta is None
+                           MODE=mode, DELTA=(no_delta if delta is None
                                              else cut_diff(delta, commit))))
         code, out, err = run_reviewer(ctx["review_cmd"], prompt, ctx["root"],
                                       ctx["timeout"])

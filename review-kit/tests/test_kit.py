@@ -1160,13 +1160,71 @@ class LocalReviewTest(KitTestCase):
         self.assertIn("(no earlier review of this commit)", seen)
         self.assertIn("+again", seen)
 
+    def test_first_full_review_has_no_previous_review(self):
+        self.set_report("## Findings\nNone.\n\n" + PAD * 4)
+        self.assertExit(self.repo.run("local_review.py", env={"FULL": "1"}),
+                        0)
+        seen = self.last_prompt()
+        self.assertIn("(no earlier review of this commit)", seen)
+        self.assertIn("(full review: no earlier reviewed version", seen)
+
+    # A hand-written report is discarded, never read as the previous one.
+    def test_full_review_ignores_a_hand_written_report(self):
+        path = self.report_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as handle:
+            handle.write("## Declined\n### M1 \u2014 made\nReason: by hand.\n")
+        self.set_report("## Findings\nNone.\n\n" + PAD * 4)
+        self.assertExit(self.repo.run("local_review.py", env={"FULL": "1"}),
+                        0)
+        self.assertNotIn("Reason: by hand.", self.last_prompt())
+
+    # FULL=1 on a newly amended version reads the earlier version's report
+    # and reviews the whole commit, with no delta.
+    def test_full_review_of_an_amended_version_reads_the_earlier_report(
+            self):
+        self.review_with_open_finding()
+        self.repo.commit(CLEAN_MESSAGE, {"notes.txt": "all fixes\n"},
+                         amend=True)
+        self.assertExit(self.repo.run("local_review.py", env={"FULL": "1"}),
+                        0)
+        seen = self.last_prompt()
+        self.assertIn("the notes miss a fix", seen)
+        self.assertIn("FULL=1: the whole commit is reviewed again", seen)
+        self.assertNotIn("-fixes\n+all fixes", seen)
+
+    # A failed FULL=1 run keeps the delta report, so the retry still has
+    # its declines.
+    def test_failed_full_review_keeps_the_delta_report(self):
+        self.review_with_open_finding()
+        self.set_report("## Findings\nNone.\n\n## Declined\n### M1 \u2014 the "
+                        "notes miss a fix\nReason: notes come later.\n\n"
+                        + PAD * 4)
+        self.review_status("all fixes\n")
+        reviewer = self.repo.git("config", "reviewkit.reviewCmd").strip()
+        self.repo.git("config", "reviewkit.reviewCmd", "false")
+        failed = self.repo.run("local_review.py", env={"FULL": "1"})
+        self.assertIn("FAILED", failed.stdout + failed.stderr)
+        self.repo.git("config", "reviewkit.reviewCmd", reviewer)
+        self.repo.run("local_review.py", env={"FULL": "1"})
+        self.assertIn("Reason: notes come later.", self.last_prompt())
+
     def test_full_reviews_whole_and_replaces_a_delta_report(self):
         self.review_with_open_finding()
+        # Round 2 declines the finding; FULL=1 must still see that.
+        self.set_report("## Findings\nNone.\n\n## Declined\n### M1 \u2014 the "
+                        "notes miss a fix\nReason: notes come later.\n\n"
+                        + PAD * 4)
         self.review_status("all fixes\n")
         # A re-review of the same version replaces its report: no new round.
         self.assertIn(f"round 2/{self.EXPECTED_CAP}, full", self.review_status(
             "all fixes\n", env={"FULL": "1"}))
-        self.assertIn("(no earlier review of this commit)", self.last_prompt())
+        # The whole commit again, with the replaced round 2 report.
+        seen = self.last_prompt()
+        self.assertIn("Reason: notes come later.", seen)
+        self.assertIn("FULL=1: the whole commit is reviewed again", seen)
+        self.assertIn("+all fixes", seen)
+        self.assertNotIn("-fixes\n+all fixes", seen)
         self.assertIn("up to date", self.review_status(
             "all fixes\n", env={"FULL": "1"}))
 

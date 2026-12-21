@@ -82,7 +82,8 @@ review (counted since the commit was last pushed, as
 `scripts/local_review.py` prints it), the agent stops and asks the user
 (`AGENTS.md`, "Before pushing"). A re-review reads the previous report and
 what changed since the version it reviewed; `FULL=1` reviews each commit
-whole. Never pass `--no-verify` to get around a hook.
+whole, still with the previous report. Never pass `--no-verify` to get
+around a hook.
 
 ## 2. Never hand-write a local review
 
