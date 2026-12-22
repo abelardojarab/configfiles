@@ -554,6 +554,81 @@ services:
       - ./ops-mcp/kubernetes.toml:/etc/kubernetes-mcp.toml:ro
       - ~/containers/ops-mcp/kubeconfig:/kube/config:ro
 
+  playwright-mcp:
+    # Playwright MCP 0.0.88: a headless Chromium the agents drive, signed
+    # in to nothing. Any page may try to steer it, its tools run any code
+    # in this container, and its own origin lists are no security
+    # boundary, so the network is: it is only on browser, which has no
+    # route out, and browser-gateway is its one way in and out. No
+    # mounts, no ports. browser-gateway/test_browser_gateway.py fails if
+    # any of that changes.
+    image: "mcr.microsoft.com/playwright/mcp@sha256:\
+      e2b408bd18452f9fcdbdda0d00c8377c\
+      430aaa6525cdc647e06557e4ec240fd3"
+    container_name: playwright-mcp
+    restart: unless-stopped
+    init: true
+    read_only: true
+    # Chromium's profile and the screenshots; gone with the container.
+    tmpfs:
+      - /tmp:size=1g,mode=1777
+    working_dir: /tmp
+    environment:
+      - HOME=/tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 1024
+    mem_limit: 4g
+    command: ["--host", "0.0.0.0", "--port", "8931", "--isolated",
+              "--allowed-hosts", "browser-gateway:8931,127.0.0.1:18113",
+              "--proxy-server", "http://browser-gateway:3128",
+              "--output-dir", "/tmp/output"]
+    networks:
+      - browser
+
+  browser-gateway:
+    # Squid between playwright-mcp and everything else: passes MCP
+    # clients in on 8931 and lets the browser out on 3128, to public
+    # addresses only (browser-gateway/squid.conf). It asks for no login:
+    # playwright-mcp holds none to protect.
+    image: "ubuntu/squid@sha256:\
+      6a097f68bae708cedbabd6188d68c7e2\
+      e7a38cedd05a176e1cc0ba29e3bbe029"
+    container_name: browser-gateway
+    restart: unless-stopped
+    depends_on:
+      - playwright-mcp
+    user: proxy
+    entrypoint: ["squid", "-N", "-f", "/etc/squid/squid.conf"]
+    # The image's arguments, meant for its own entrypoint.
+    command: []
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # The host resolves its own public name to 127.2.1.1; squid.conf needs
+    # the public address.
+    dns:
+      - 1.1.1.1
+      - 9.9.9.9
+    networks:
+      - default
+      - browser
+    ports:
+      - "127.0.0.1:18113:8931"
+    volumes:
+      - ./browser-gateway/squid.conf:/etc/squid/squid.conf:ro
+      - ./browser-gateway/refresh-home.sh:/refresh-home.sh:ro
+    healthcheck:
+      test: ["CMD", "/refresh-home.sh"]
+      interval: 5m
+      timeout: 20s
+
   minio-mcp:
     # MinIO's official server; without --allow-write, --allow-delete or
     # --allow-admin it only lists and reads, and the mcp-readonly user it
@@ -1781,6 +1856,11 @@ networks:
   # isolated gateway, so the host gives the bridge no address and its
   # own listeners (SSH, Samba, MySQL...) are unreachable from it too.
   render:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  # For playwright-mcp and browser-gateway, cut off in the same way.
+  browser:
     internal: true
     driver_opts:
       com.docker.network.bridge.gateway_mode_ipv4: isolated

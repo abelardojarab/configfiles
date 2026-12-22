@@ -156,6 +156,7 @@ _UPSTREAM = (
     "gitlab-mcp",
     "jenkins-mcp",
     "nextcloud-mcp",
+    "browser-gateway",
 )
 
 
