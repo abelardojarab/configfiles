@@ -322,9 +322,10 @@ services:
     environment:
       - HOST=0.0.0.0
       - PORT=3080
-      # HOME=/ for uid 501 in this image -> npm defaults its cache to the
-      # unwritable /.npm, which breaks every npx-launched MCP server (fetch,
-      # search). Point it at /tmp/npm-cache instead, mounted below.
+      # The npm cache mounted below, for npm started with this container's
+      # own environment. MCP servers do not get that environment: each npx one
+      # in librechat.yaml must set NPM_CONFIG_CACHE itself, or it downloads
+      # its package again after every recreate.
       - NPM_CONFIG_CACHE=/tmp/npm-cache
       # Time each MCP server gets at startup, over the 30 s default, which
       # downloading the npx and uvx ones can pass. librechat.yaml
