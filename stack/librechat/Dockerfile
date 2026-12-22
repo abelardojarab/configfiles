@@ -13,8 +13,10 @@ RUN echo "abelardojara:x:501:501::/tmp:/bin/sh" >> /etc/passwd
 # zx 8, which @mkusaka/mcp-shell-server runs commands through, defines its
 # argument quoting only when it finds bash on import. Without bash every
 # shell_exec fails with "No quote function is defined". git lets shell_exec
-# read the history of the repositories under the workspace mount.
-RUN apk add --no-cache bash git
+# read the history of the repositories under the workspace mount. The rest
+# are tools agents reach for in shell commands. ssh is left out on purpose:
+# every agent with shell_exec could use it.
+RUN apk add --no-cache bash git curl jq make ripgrep
 # Patch updateMCPServerTools to return tools instead of null when cache fencing fails for MCP servers
 RUN sed -i '/async function updateMCPServerTools/,/async function mergeAppTools/ s/return null;/return serverTools;/g' /app/node_modules/@librechat/api/dist/index.cjs
 USER 501
