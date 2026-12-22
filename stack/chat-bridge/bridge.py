@@ -32,6 +32,8 @@ import json
 import logging
 import os
 import re
+import weakref
+from collections.abc import Coroutine
 from pathlib import Path
 
 import httpx
@@ -134,6 +136,23 @@ class ConversationStore:
 _SEND_TRIES = 4
 _RESEND_PAUSE_SECS = 2.0
 _MCP_TIMEOUT_TEXT = "MCP tool listing timed out"
+_DROPPED_REPLY = "(dropped by /restart or /agent)"
+_NOT_STOPPED_NOTE = ("Could not stop the old conversation: it may still be "
+                     "running. Check the agent-canvas UI.")
+_MCP_CALL_NOTE = "A tool call already sent to an MCP server may still finish."
+
+
+class SendDroppedError(Exception):
+    """_drop() came during a send, whose turn may still begin.
+
+    post is the request, still running, and conversation_id its target.
+    """
+
+    def __init__(self, post: asyncio.Task[httpx.Response],
+                 conversation_id: str) -> None:
+        super().__init__(conversation_id)
+        self.post = post
+        self.conversation_id = conversation_id
 
 
 class OpenHandsClient:
@@ -151,9 +170,36 @@ class OpenHandsClient:
             timeout=httpx.Timeout(connect=10.0, read=90.0, write=30.0, pool=10.0),
         )
         self._locks: dict[str, asyncio.Lock] = {}
+        # Each chat's calls that its next /restart or /agent cancels.
+        self._droppable: dict[str, weakref.WeakSet[asyncio.Task[str]]] = {}
+        # The calls so cancelled, to tell them from ones a shutdown cancels.
+        self._dropped: weakref.WeakSet[asyncio.Task[str]] = weakref.WeakSet()
 
     def _lock_for(self, key: str) -> asyncio.Lock:
         return self._locks.setdefault(key, asyncio.Lock())
+
+    async def _until_dropped(self, chat_key: str,
+                             call: Coroutine[None, None, str]) -> str:
+        """Return call's reply, or _DROPPED_REPLY if _drop() cancels it.
+
+        A call that handles its own cancellation still gives its reply.
+        Passes on what call raises, and asyncio.CancelledError when the
+        caller itself is cancelled.
+        """
+        task = asyncio.create_task(call)
+        self._droppable.setdefault(chat_key, weakref.WeakSet()).add(task)
+        try:
+            return await task
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise
+            return _DROPPED_REPLY
+
+    def _drop(self, chat_key: str) -> None:
+        """Cancel the chat's waiting calls."""
+        for task in self._droppable.get(chat_key, ()):
+            self._dropped.add(task)
+            task.cancel()
 
     async def _agent_profiles(self) -> dict:
         resp = await self._client.get("/api/agent-profiles")
@@ -224,7 +270,14 @@ class OpenHandsClient:
             )
         return model, agent_profile_name
 
-    async def switch_model(self, store: ConversationStore, chat_key: str, profile_name: str) -> str:
+    async def switch_model(self, store: ConversationStore, chat_key: str,
+                           profile_name: str) -> str:
+        """Run _switch_model() until the chat's next /restart or /agent."""
+        return await self._until_dropped(
+            chat_key, self._switch_model(store, chat_key, profile_name))
+
+    async def _switch_model(self, store: ConversationStore, chat_key: str,
+                            profile_name: str) -> str:
         """Switch chat_key's conversation to a named LLM profile (see /api/profiles).
 
         Deliberately does not take the per-chat lock ask() holds -- same
@@ -281,15 +334,16 @@ class OpenHandsClient:
         if match is None:
             return f"No such agent profile '{profile_name}'. Use /agent to list available agent profiles."
 
-        old_conversation_id = store.pop_conversation(chat_key)
-        if old_conversation_id:
-            try:
-                await self._client.post(f"/api/conversations/{old_conversation_id}/goal/stop")
-            except Exception:
-                log.exception("Failed to stop conversation %s before agent switch", old_conversation_id)
-
+        # With no await in between, so that the next message sees it all.
+        self._drop(chat_key)
         store.set_agent_profile(chat_key, profile_name)
-        return f"Active agent for this chat: {profile_name} (next message starts a fresh conversation on it)"
+        old_conversation_id = store.pop_conversation(chat_key)
+        reply = (f"Active agent for this chat: {profile_name} "
+                 "(next message starts a fresh conversation on it)")
+        if old_conversation_id:
+            stopped = await self._stop_turn(old_conversation_id)
+            reply += f"\n{_MCP_CALL_NOTE if stopped else _NOT_STOPPED_NOTE}"
+        return reply
 
     async def list_agent_profiles(self, store: ConversationStore, chat_key: str) -> str:
         data = await self._agent_profiles()
@@ -372,14 +426,35 @@ class OpenHandsClient:
         Leaves this chat's /agent-chosen profile (if any) in place -- it's
         sticky across restarts, only /agent changes it.
         """
+        self._drop(chat_key)
         conversation_id = store.pop_conversation(chat_key)
         if conversation_id is None:
             return "No conversation to restart -- your next message will start a fresh one anyway."
+        if not await self._stop_turn(conversation_id):
+            return f"{_NOT_STOPPED_NOTE} Your next message starts a fresh one."
+        return ("Stopped and forgot this chat's conversation. Your next "
+                f"message starts a fresh one. {_MCP_CALL_NOTE}")
+
+    async def _stop_turn(self, conversation_id: str) -> bool:
+        """Stop a running turn and its command; False if it may still run.
+
+        OpenHands cannot take back a call it has sent to an MCP server:
+        that may finish after True. So may a command that takes over the 5 s
+        OpenHands waits for the turn to end.
+
+        /goal/stop would leave the turn running; it ends /goal loops, which
+        the bridge never starts and this may not stop. A 400 means OpenHands
+        does not have the conversation.
+        """
         try:
-            await self._client.post(f"/api/conversations/{conversation_id}/goal/stop")
-        except Exception:
-            log.exception("Failed to stop conversation %s before restart", conversation_id)
-        return "Stopped and forgot this chat's conversation. Your next message starts a fresh one."
+            response = await self._client.post(
+                f"/api/conversations/{conversation_id}/interrupt")
+            if response.status_code != 400:
+                response.raise_for_status()
+        except httpx.HTTPError:
+            log.exception("Failed to stop conversation %s", conversation_id)
+            return False
+        return True
 
     async def _send_message(self, conversation_id: str, text: str) -> None:
         """Post `text` and start the turn, resending after an MCP timeout.
@@ -393,6 +468,9 @@ class OpenHandsClient:
         Raises httpx.HTTPStatusError when the last try times out too, or at
         once for any other error answer: the message may have been stored.
         An httpx.HTTPError from the request itself is passed on.
+
+        Raises SendDroppedError when _drop() cancels it during the request,
+        which goes on: only once it is answered can its turn be stopped.
         """
         url = f"/api/conversations/{conversation_id}/events"
         event = {
@@ -403,7 +481,15 @@ class OpenHandsClient:
         for attempt in range(_SEND_TRIES):
             if attempt:
                 await asyncio.sleep(_RESEND_PAUSE_SECS)
-            response = await self._client.post(url, json=event)
+            post = asyncio.create_task(self._client.post(url, json=event))
+            try:
+                response = await asyncio.shield(post)
+            except asyncio.CancelledError:
+                if asyncio.current_task() in self._dropped:
+                    raise SendDroppedError(post, conversation_id) from None
+                post.cancel()
+                await asyncio.gather(post, return_exceptions=True)
+                raise
             if (response.status_code != 500
                     or _MCP_TIMEOUT_TEXT not in response.text):
                 break
@@ -411,7 +497,26 @@ class OpenHandsClient:
                         conversation_id, attempt + 1, _SEND_TRIES)
         response.raise_for_status()
 
-    async def ask(self, store: ConversationStore, chat_key: str, text: str) -> str:
+    async def ask(self, store: ConversationStore, chat_key: str,
+                  text: str) -> str:
+        """Run _ask() until the chat's next /restart or /agent.
+
+        Returns its reply, or _DROPPED_REPLY after such a command, once the
+        turn of a message then being sent has stopped; _NOT_STOPPED_NOTE if
+        that turn may still run. Passes on what _ask() raises, and
+        asyncio.CancelledError when the caller itself is cancelled.
+        """
+        try:
+            return await self._until_dropped(
+                chat_key, self._ask(store, chat_key, text))
+        except SendDroppedError as dropped:
+            # Here _ask() no longer holds the lock the next message needs.
+            await asyncio.gather(dropped.post, return_exceptions=True)
+            stopped = await self._stop_turn(dropped.conversation_id)
+            return _DROPPED_REPLY if stopped else _NOT_STOPPED_NOTE
+
+    async def _ask(self, store: ConversationStore, chat_key: str,
+                   text: str) -> str:
         """Send `text` into the conversation mapped to chat_key, wait for the reply."""
         async with self._lock_for(chat_key):
             conversation_id = await self._ensure_conversation(store, chat_key)
