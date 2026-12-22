@@ -324,7 +324,7 @@ services:
       - PORT=3080
       # HOME=/ for uid 501 in this image -> npm defaults its cache to the
       # unwritable /.npm, which breaks every npx-launched MCP server (fetch,
-      # search). Point it at /tmp instead, writable by any uid.
+      # search). Point it at /tmp/npm-cache instead, mounted below.
       - NPM_CONFIG_CACHE=/tmp/npm-cache
       - MONGO_URI=mongodb://librechat-mongodb:27017/LibreChat
       - DOMAIN_CLIENT=https://jaraberrocal.readmyblog.org/librechat
@@ -399,6 +399,19 @@ services:
       - ~/containers/librechat/logs:/app/logs
       - ~/containers/librechat/data:/app/data
       - ~/containers/librechat/librechat.yaml:/app/librechat.yaml:ro
+      # Package caches of the npx and uvx MCP servers, so a recreate does
+      # not download them again. The host directories must exist, owned by
+      # uid 501; long form so Docker never creates them as root.
+      - type: bind
+        source: ~/containers/librechat/cache/npm
+        target: /tmp/npm-cache
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ~/containers/librechat/cache/uv
+        target: /tmp/uv-cache
+        bind:
+          create_host_path: false
       # Scoped for the filesystem MCP server only -- not the whole home dir,
       # since this container is exposed on the public domain. Mounted at the
       # same in-container path as OpenHands' workspace mount so paths shown
