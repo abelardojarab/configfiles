@@ -1,0 +1,33 @@
+[Unit]
+Description=tmux-mcp: terminals on the host for the agents, over HTTP
+Documentation=file:%h/workspace/configfiles/stack/tmux-mcp/server.py
+
+[Service]
+# The Docker bridge address, where the host and the stack's containers
+# (as host.docker.internal) reach it; not a LAN address.
+Environment=BIND=172.17.0.1
+Environment=PORT=18116
+# The server reads its bearer token, TMUX_MCP_TOKEN, from stack/.env
+# itself, so this unit does not pass the rest of that file on. A terminal
+# is a login shell, though, and gets what ~/.profile exports.
+Environment=TMUX_MCP_ENV_FILE=%h/workspace/configfiles/stack/.env
+# tmux from its snap, as Ubuntu's 3.0a is too old. Not /snap/bin/tmux: that
+# launcher takes 0.2 s of CPU and two lines in syslog, and tmux-mcp runs
+# tmux five or more times a second while an agent waits.
+Environment=PATH=/snap/tmux/current/usr/local/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/snap/bin
+Environment=SHELL=/bin/bash
+# ~/.local/bin/tmux-mcp comes from:
+#   GOBIN=~/.local/bin go install github.com/MadAppGang/tmux-mcp/v2@v2.4.2
+ExecStart=%h/.local/bin/uv run --quiet --python 3.12 --script %h/workspace/configfiles/stack/tmux-mcp/server.py
+# Before Docker has made 172.17.0.1 the bind fails; try again.
+Restart=on-failure
+# The terminals run in this unit too: when a program in one runs out of
+# memory, the others go on. A restart of the unit ends them all.
+OOMPolicy=continue
+RestartSec=15
+# This host keeps no user journal, so keep the output in a file.
+StandardOutput=append:%h/.cache/tmux-mcp.log
+StandardError=inherit
+
+[Install]
+WantedBy=default.target
