@@ -507,7 +507,9 @@ ${Yellow}[\w] \
 ${NO_COLOR}"
   unset color_prompt force_color_prompt
 }
-export PROMPT_COMMAND=set_prompt
+# In an agent's terminal (tmux-mcp) PROMPT_COMMAND already holds what
+# tells the agent that a command ended; it must run first.
+export PROMPT_COMMAND="${TMUX_MCP_DIR:+$PROMPT_COMMAND$'\n'}set_prompt"
 
 # Shared history maintenance (append to PROMPT_COMMAND)
 export PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND$'\n'}history -a; history -c; history -r"
