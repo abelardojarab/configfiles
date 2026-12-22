@@ -326,6 +326,10 @@ services:
       # unwritable /.npm, which breaks every npx-launched MCP server (fetch,
       # search). Point it at /tmp/npm-cache instead, mounted below.
       - NPM_CONFIG_CACHE=/tmp/npm-cache
+      # Time each MCP server gets at startup, over the 30 s default, which
+      # downloading the npx and uvx ones can pass. librechat.yaml
+      # sets the same as initTimeout, separately, for those servers.
+      - MCP_INIT_TIMEOUT_MS=120000
       - MONGO_URI=mongodb://librechat-mongodb:27017/LibreChat
       - DOMAIN_CLIENT=https://jaraberrocal.readmyblog.org/librechat
       - DOMAIN_SERVER=https://jaraberrocal.readmyblog.org/librechat
