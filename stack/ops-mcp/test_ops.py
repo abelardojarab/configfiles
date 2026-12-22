@@ -155,6 +155,7 @@ _UPSTREAM = (
     "drawio-mcp",
     "gitlab-mcp",
     "jenkins-mcp",
+    "nextcloud-mcp",
 )
 
 
@@ -198,6 +199,27 @@ class ComposeTest(unittest.TestCase):
                         if "GITLAB_TOOLSETS=" in line)
         self.assertNotRegex(toolsets, r"[=,](api|all)\b")
         self.assertIn("- GITLAB_DENIED_TOOLS_REGEX=^discover_tools$$", lines)
+
+    def test_nextcloud_cannot_delete_or_share(self):
+        lines = _service("nextcloud-mcp")
+        self.assertIn("- MCP_DEPLOYMENT_MODE=multi_user_basic", lines)
+        self.assertEqual(
+            re.findall(r'"--enable-app", "(\w+)"', " ".join(lines)),
+            ["calendar", "contacts", "notes", "webdav"])
+        disabled = next(line for line in lines
+                        if "MCP_DISABLED_TOOLS=" in line)
+        self.assertEqual(set(re.findall(r"nc_\w+", disabled)), {
+            "nc_calendar_delete_event",
+            "nc_calendar_delete_todo",
+            "nc_calendar_bulk_operations",
+            "nc_calendar_manage_calendar",
+            "nc_contacts_delete_contact",
+            "nc_contacts_delete_addressbook",
+            "nc_notes_delete_note",
+            "nc_webdav_delete_resource",
+            "nc_webdav_move_resource",
+            "nc_webdav_copy_resource",
+        })
 
     def test_jenkins_starts_through_its_launcher(self):
         lines = _service("jenkins-mcp")

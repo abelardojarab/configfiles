@@ -26,13 +26,14 @@ services:
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=utility
       - SSH_AUTH_SOCK=/ssh-agent.sock
-      # For ${VAR} in the MCP headers of the ops and repos-ci sub-agents
+      # For ${VAR} in the MCP headers of ops, repos-ci and nextcloud
       # (~/containers/openhands/agents): OpenHands does not decrypt headers
       # stored there, and plain ones would put the tokens in those files.
       - GITHUB_PERSONAL_ACCESS_TOKEN=${GITHUB_PERSONAL_ACCESS_TOKEN:-}
       - GITLAB_MCP_TOKEN=${GITLAB_MCP_TOKEN:-}
       - HA_MCP_TOKEN=${HA_MCP_TOKEN:-}
       - JENKINS_MCP_TOKEN=${JENKINS_MCP_TOKEN:-}
+      - NEXTCLOUD_MCP_AUTH=${NEXTCLOUD_MCP_AUTH:-}
     volumes:
       - ~/containers/openhands:/home/openhands/.openhands
       - ~/agent-projects:/projects
@@ -329,6 +330,8 @@ services:
       - CODE_MCP_TOKEN=${CODE_MCP_TOKEN:-}
       # Bearer token for minecraft-mcp (librechat.yaml's minecraft).
       - MINECRAFT_MCP_TOKEN=${MINECRAFT_MCP_TOKEN:-}
+      # Authorization header for nextcloud-mcp (librechat.yaml's nextcloud).
+      - NEXTCLOUD_MCP_AUTH=${NEXTCLOUD_MCP_AUTH:-}
       - AVIATION_STACK_API_KEY=${AVIATION_STACK_API_KEY}
       - BRAVE_API_KEY=${BRAVE_API_KEY}
       - RAG_API_URL=http://rag_api:8000
@@ -483,7 +486,7 @@ services:
   # process, or container that reaches the port, can use those tokens,
   # and with Grafana and Zabbix change things.
   # Except gitlab-mcp: it is read/write, and holds no token.
-  # Likewise jenkins-mcp.
+  # Likewise jenkins-mcp and nextcloud-mcp.
   ops-mcp:
     # Zabbix, Elasticsearch, MLflow and Portainer, each started by
     # ops-mcp/launch with its read-only switch on (Zabbix is
@@ -583,6 +586,52 @@ services:
       - "127.0.0.1:18105:3001"
     environment:
       - DRAWIO_BASE_URL=https://jaraberrocal.readmyblog.org/drawio/
+
+  nextcloud-mcp:
+    # Read/write access to Nextcloud's calendars (and their tasks),
+    # contacts, notes and files. It holds no login: each client sends its
+    # own as an Authorization: Basic header with an app password
+    # (NEXTCLOUD_MCP_AUTH in stack/.env, the whole header value), and acts
+    # as that user. An app password can be denied files, but not deleting
+    # alone, so the tools that delete are turned off here.
+    # nextcloud-mcp-server 0.276.0.
+    image: "ghcr.io/cbcoutinho/nextcloud-mcp-server@sha256:\
+      91c08167463a0a9eab93f09e04eb54e4\
+      b39a9c300431727e22b0c472770864bd"
+    container_name: nextcloud-mcp
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: ["--enable-app", "calendar", "--enable-app", "contacts",
+              "--enable-app", "notes", "--enable-app", "webdav"]
+    ports:
+      - "127.0.0.1:18112:8000"
+    # Nextcloud through its public URL, as for office-mcp.
+    extra_hosts:
+      - "jaraberrocal.readmyblog.org:host-gateway"
+    environment:
+      - NEXTCLOUD_HOST=https://jaraberrocal.readmyblog.org/nextcloud
+      - MCP_DEPLOYMENT_MODE=multi_user_basic
+      # bulk_operations and manage_calendar delete too, and a move or a
+      # copy with overwrite set deletes what is at its destination. The
+      # server ignores a name it does not know: after an image update,
+      # look for "MCP_DISABLED_TOOLS: removed 10" in its log.
+      - "MCP_DISABLED_TOOLS=\
+        nc_calendar_delete_event,\
+        nc_calendar_delete_todo,\
+        nc_calendar_bulk_operations,\
+        nc_calendar_manage_calendar,\
+        nc_contacts_delete_contact,\
+        nc_contacts_delete_addressbook,\
+        nc_notes_delete_note,\
+        nc_webdav_delete_resource,\
+        nc_webdav_move_resource,\
+        nc_webdav_copy_resource"
 
   gitlab-mcp:
     # Read/write access to the host's GitLab. It holds no token: each
