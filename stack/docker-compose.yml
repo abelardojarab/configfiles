@@ -494,7 +494,7 @@ services:
     # Designs 3D parts for the agents: writes, renders, measures and
     # exports OpenSCAD models (github.com/RobertCoop/openscad-mcp, pinned
     # in openscad-mcp/Dockerfile). A model is a program the agents write,
-    # so it mounts only ~/workspace/3d-print.
+    # so it mounts only ~/workspace/3d-print, which print-mcp shares.
     build: ./openscad-mcp
     container_name: openscad-mcp
     restart: unless-stopped
@@ -525,6 +525,52 @@ services:
       - "127.0.0.1:18114:8000"
     volumes:
       - ~/workspace/3d-print:/home/abelardojara/workspace/3d-print
+
+  print-mcp:
+    # Takes a model to the QIDI i-fast: swaps files with Nextcloud, slices
+    # with the host's Cura and controls the printer (print-mcp/server.py).
+    build: ./print-mcp
+    container_name: print-mcp
+    restart: unless-stopped
+    # For links to models.
+    depends_on:
+      - browser-gateway
+    init: true
+    user: "501:501"
+    read_only: true
+    tmpfs:
+      - /tmp:size=2g,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    mem_limit: 8g
+    # Loopback only. It asks for no login, and neither does the printer:
+    # anyone on the home network can already print.
+    ports:
+      - "127.0.0.1:18115:8000"
+    # Nextcloud through its public URL, as for office-mcp.
+    extra_hosts:
+      - "jaraberrocal.readmyblog.org:host-gateway"
+    environment:
+      - HOME=/tmp
+      # NumPy would start 64 threads, and stop the server when it cannot.
+      - OPENBLAS_NUM_THREADS=1
+      # From DHCP, so it can change; `qidi-send discover` on the host finds
+      # it.
+      - QIDI_IP=${QIDI_IP:-192.168.3.147}
+      - NEXTCLOUD_URL=https://jaraberrocal.readmyblog.org/nextcloud
+      - NEXTCLOUD_USER=abelardojara
+      - NEXTCLOUD_APP_PASSWORD=${NEXTCLOUD_APP_PASSWORD:-}
+    volumes:
+      - ~/workspace/3d-print:/home/abelardojara/workspace/3d-print
+      # Only here: what it holds may be printed.
+      - print-gcode:/gcode
+      # Cura from Flathub, whole, so an update is followed, and the
+      # user's profiles, in a folder for each series of Cura.
+      - /var/lib/flatpak/app/com.ultimaker.cura:/cura-app:ro
+      - ~/.var/app/com.ultimaker.cura/data/cura:/cura-profiles:ro
 
   # Read-only Slurm MCP server for LibreChat, OpenHands, Hermes and
   # code-server. It listens on the Docker bridge address 172.17.0.1,
@@ -677,8 +723,9 @@ services:
   browser-gateway:
     # Squid between playwright-mcp and everything else: passes MCP
     # clients in on 8931 and lets the browser out on 3128, to public
-    # addresses only (browser-gateway/squid.conf). It asks for no login:
-    # playwright-mcp holds none to protect.
+    # addresses only (browser-gateway/squid.conf). print-mcp downloads
+    # through 3128 too. It asks for no login: playwright-mcp holds none to
+    # protect.
     image: "ubuntu/squid@sha256:\
       6a097f68bae708cedbabd6188d68c7e2\
       e7a38cedd05a176e1cc0ba29e3bbe029"
@@ -1934,6 +1981,9 @@ services:
     network_mode: host
     volumes:
       - ~/containers/geyser-standalone:/geyser
+
+volumes:
+  print-gcode:
 
 networks:
   guacnet:
