@@ -489,12 +489,12 @@ def _gate_opencode(data, server, group):
 def _toml(value):
     """Returns a string, list or string map written in TOML."""
     if isinstance(value, dict):
-        return "{ %s }" % ", ".join("%s = %s" % (json.dumps(key), _toml(item))
+        return "{ %s }" % ", ".join("%s = %s" % (_toml(key), _toml(item))
                                    for key, item in value.items())
-    # An ASCII JSON string (json.dumps escapes the rest) or list of them is
-    # TOML too, but for characters past U+FFFF and DEL, which no config
-    # here uses.
-    return json.dumps(value)
+    # What json.dumps writes for a string or list of strings is TOML too,
+    # except surrogate pairs past U+FFFF (ensure_ascii=True) and a raw DEL
+    # (ensure_ascii=False).
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
 def _codex_table(server, entry):
@@ -506,7 +506,7 @@ def _codex_table(server, entry):
     secret header.
     """
     bare = re.fullmatch(r"[A-Za-z0-9_-]+", server)
-    key = server if bare else json.dumps(server)
+    key = server if bare else _toml(server)
     lines = ["[mcp_servers.%s]" % key]
     if "url" in entry:
         lines.append("url = %s" % _toml(entry["url"]))

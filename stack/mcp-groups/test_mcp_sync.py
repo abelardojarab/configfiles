@@ -548,11 +548,23 @@ class CodexTest(unittest.TestCase):
         entry = {"command": "npx", "args": ["-y", 'a"b'], "env": {"K": "v"},
                  "timeout": None}
         self.assertEqual(mcp_sync._codex_table("t\u00e9", entry), "\n".join([
-            '[mcp_servers."t\\u00e9"]',
+            '[mcp_servers."t\u00e9"]',
             'command = "npx"',
             'args = ["-y", "a\\"b"]',
             'env = { "K" = "v" }',
             "startup_timeout_sec = 60", ""]))
+
+    def test_toml_keeps_unicode_and_escapes_del(self):
+        # TOML refuses JSON's surrogate pairs and a raw DEL.
+        self.assertEqual(mcp_sync._toml(["\U0001f600", "\x7f"]),
+                         '["\U0001f600", "\\u007f"]')
+        self.assertEqual(mcp_sync._toml({"\U0001f600": "v"}),
+                         '{ "\U0001f600" = "v" }')
+
+    def test_a_written_non_ascii_name_reads_back(self):
+        table = mcp_sync._codex_table("t\u00e9", self.ENTRY)
+        self.assertEqual(mcp_sync.parse_servers("codex", table),
+                         {"t\u00e9": "http://h/mcp"})
 
     def test_stdio_table_without_env_has_no_env_line(self):
         entry = {"command": "uvx", "args": [], "env": {}, "timeout": None}
