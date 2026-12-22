@@ -1,9 +1,10 @@
-"""Tests for aider-orchestrator, aider-laguna and aider-qwen.
+"""Tests for aider-orchestrator, aider-glimmer, -laguna and -qwen.
 
 Runs each script with a stub aider that records how it was called and
 the endpoints it got.
 Run from stack/code-server: python3 -m unittest test_aider_wrappers
 """
+import itertools
 import os
 import pathlib
 import subprocess
@@ -68,6 +69,9 @@ class AiderWrapperTest(unittest.TestCase):
              f"{_ARCHITECT} --model openai/gpt-6.2-astra "
              "--editor-model openai/gemini-3.8-flash-high hi",
              f"openai={_LITELLM} key=k ollama="),
+            ("aider-orchestrator-glimmer",
+             f"{_ARCHITECT} --model openai/muse-glimmer-1.5 {editor} hi",
+             f"openai={_LITELLM} key=k ollama="),
             ("aider-orchestrator-laguna",
              f"{_ARCHITECT} {editor} "
              "--model ollama_chat/laguna-s-2.1:ud-q4_k_xl hi",
@@ -75,6 +79,10 @@ class AiderWrapperTest(unittest.TestCase):
             ("aider-orchestrator-qwen",
              f"{_ARCHITECT} {editor} --model ollama_chat/qwen4:35b-a3b hi",
              f"openai={_VLLM} key=not-needed ollama={_THUNDERX2}"),
+            ("aider-glimmer",
+             "aider --model openai/muse-glimmer-1.5 "
+             "--no-show-model-warnings --no-detect-urls hi",
+             f"openai={_LITELLM} key=k ollama="),
             ("aider-laguna",
              "aider --model ollama_chat/laguna-s-2.1:ud-q4_k_xl "
              "--no-show-model-warnings --no-detect-urls hi",
@@ -90,11 +98,12 @@ class AiderWrapperTest(unittest.TestCase):
                 self.assertEqual(code, 0)
                 self.assertEqual(log, f"{self.bin}/{command}\n{endpoints}\n")
 
-    def test_astra_needs_the_master_key(self):
-        for key in (None, ""):
-            with self.subTest(key=key):
-                code, log = self.run_as("aider-orchestrator-astra",
-                                        LITELLM_MASTER_KEY=key)
+    def test_the_litellm_wrappers_need_the_master_key(self):
+        names = ("aider-orchestrator-astra", "aider-orchestrator-glimmer",
+                 "aider-glimmer")
+        for name, key in itertools.product(names, (None, "")):
+            with self.subTest(name=name, key=key):
+                code, log = self.run_as(name, LITELLM_MASTER_KEY=key)
                 self.assertNotEqual(code, 0)
                 self.assertEqual(log, "")
 

@@ -519,13 +519,14 @@ RUN python3 -m venv /opt/aider \
 # reaches its proxy or API here.
 COPY --chmod=0755 aider-gemini aider-opus aider-copilot /usr/local/bin/
 
-# aider-laguna and aider-qwen, aider on the Ollama models, and
-# aider-orchestrator under the three names it picks its planner and
+# aider-laguna and aider-qwen, aider on the Ollama models,
+# aider-glimmer, on llama.cpp's Muse Glimmer 1.5 through litellm, and
+# aider-orchestrator under the four names it picks its planner and
 # editor models from, as on the host; see each script.
-COPY --chmod=0755 aider-laguna aider-qwen aider-orchestrator \
-      /usr/local/bin/
+COPY --chmod=0755 aider-glimmer aider-laguna aider-qwen \
+      aider-orchestrator /usr/local/bin/
 RUN cd /usr/local/bin \
- && for planner in astra laguna qwen; do \
+ && for planner in astra glimmer laguna qwen; do \
       ln -s aider-orchestrator "aider-orchestrator-$planner" || exit 1; \
     done
 

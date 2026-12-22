@@ -1,0 +1,15 @@
+#!/bin/sh
+# Aider on Muse Glimmer 1.5 30B, llama.cpp on the RTX 4090, through
+# litellm, as the host's aider-glimmer. The first request after 10 idle
+# minutes loads the model, and litellm answers from qwen3.8-27b if it
+# cannot. The model's window comes from ~/.aider.model.metadata.json, a
+# copy of the host's in /config.
+#
+# --no-show-model-warnings: the model is not in aider's known-models
+# list, so without it every run stops at an interactive "Open
+# documentation url?" prompt. --no-detect-urls: keeps a model from making
+# aider fetch every URL-like string it writes into the chat.
+export OPENAI_API_BASE="http://litellm-claude-proxy:4000/v1"
+export OPENAI_API_KEY="${LITELLM_MASTER_KEY:?set in docker-compose.yml}"
+exec aider --model openai/muse-glimmer-1.5 \
+  --no-show-model-warnings --no-detect-urls "$@"
