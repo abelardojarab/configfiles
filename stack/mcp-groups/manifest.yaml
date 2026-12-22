@@ -2,9 +2,10 @@
 # a server is added here first, then to the clients that `check` names.
 #
 # A role loads whole groups, never single servers. Orchestrators and light
-# wrappers load web-info and local, and reach other groups through subagents
-# or by naming them to ask-gemini. Setups that defer MCP tools load every
-# group.
+# wrappers load web-info, local and terminal, and reach other groups through
+# subagents or by naming them to ask-gemini. terminal is for their
+# implementers, which use the servers of the agent that starts them. Setups
+# that defer MCP tools load every group, but Hermes's not terminal.
 
 groups:
   web-info: [fetch, search, brave-search, context7, firecrawl, stocks,
@@ -19,6 +20,10 @@ groups:
   nextcloud: [nextcloud]
   browser: [playwright]
   3d-print: [openscad, print]
+  # A shell on the host, for implementers and coding agents. Hermes and
+  # LibreChat are not offered it, as they implement nothing there. That is
+  # no barrier: both can run code on the host through jupyter.
+  terminal: [tmux]
 
 # Every server, as a new client entry gets it. An HTTP server has a `url`
 # and may send `headers`; a stdio server has a `command`, `args` and `env`.
@@ -218,6 +223,15 @@ servers:
           stack: "http://print-mcp:8000/mcp"}
     timeout: 900
 
+  # terminal
+  tmux:
+    # Runs commands on the host as the user, also for a container's client.
+    url: {host: "http://172.17.0.1:18116/mcp",
+          stack: "http://host.docker.internal:18116/mcp"}
+    headers: {Authorization: "Bearer ${TMUX_MCP_TOKEN}"}
+    # execute-command and the waiting tools wait up to 1500s.
+    timeout: 1560
+
 # Each client's config file (on the host), its format, its network and the
 # groups it loads; `all` means every group. code-server's files are on the
 # host under ~/containers/code-server/config, Hermes's under ~/.hermes.
@@ -244,14 +258,14 @@ clients:
     path: ~/.claude/local-mcp-servers.json
     format: claude
     network: host
-    groups: [web-info, local]
+    groups: [web-info, local, terminal]
     secrets: helper
     npm_cache: /home/abelardojara/.cache/mcp-npm
   claude-orchestrators:
     path: ~/.claude/local-mcp-servers-orchestrator.json
     format: claude
     network: host
-    groups: [web-info, local]
+    groups: [web-info, local, terminal]
     secrets: helper
     npm_cache: /home/abelardojara/.cache/mcp-npm
   codex-host:
@@ -277,18 +291,24 @@ clients:
     secrets: env
     npm_cache: /home/abelardojara/.cache/mcp-npm
   hermes:
-    {path: ~/.hermes/config.yaml, format: hermes, network: host, groups: all}
+    path: ~/.hermes/config.yaml
+    format: hermes
+    network: host
+    # Every group but terminal; test_mcp_sync.py checks that none is missing.
+    groups: &no-terminal
+      [web-info, local, repos-ci, ops, mail, minecraft, nextcloud, browser,
+       3d-print]
   claude-hermes:
     path: ~/.hermes/home/.claude.json
     format: claude
     network: host
-    groups: all
+    groups: *no-terminal
     secrets: inline
   codex-hermes:
     path: ~/.hermes/home/.codex/config.toml
     format: codex
     network: host
-    groups: all
+    groups: *no-terminal
     secrets: inline
   claude-code-server:
     path: ~/containers/code-server/config/.claude.json
@@ -314,12 +334,12 @@ clients:
     path: ~/containers/code-server/config/.claude/local-mcp-servers.json
     format: claude
     network: stack
-    groups: [web-info, local]
+    groups: [web-info, local, terminal]
     secrets: inline
   claude-code-server-orchestrators:
     path: "~/containers/code-server/config/.claude/\
       local-mcp-servers-orchestrator.json"
     format: claude
     network: stack
-    groups: [web-info, local]
+    groups: [web-info, local, terminal]
     secrets: inline

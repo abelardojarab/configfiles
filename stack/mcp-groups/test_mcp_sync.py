@@ -981,6 +981,16 @@ class ManifestTest(unittest.TestCase):
         with open(mcp_sync._MANIFEST) as source:
             mcp_sync.validate(yaml.safe_load(source))
 
+    def test_hermes_loads_every_group_but_terminal(self):
+        with open(mcp_sync._MANIFEST) as source:
+            manifest = yaml.safe_load(source)
+        groups = set(manifest["groups"])
+        clients = manifest["clients"]
+        for client in ("hermes", "claude-hermes", "codex-hermes"):
+            with self.subTest(client):
+                self.assertEqual(groups - set(clients[client]["groups"]),
+                                 {"terminal"})
+
 
 if __name__ == "__main__":
     unittest.main()

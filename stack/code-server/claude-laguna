@@ -5,7 +5,7 @@
 #
 # Not --bare, unlike claude-qwen: --bare turns off the OAuth the
 # claude.ai connectors (Drive, Gmail, Calendar) sign in with.
-# --mcp-config loads the web-info and local groups from
+# --mcp-config loads the web-info, local and terminal groups from
 # ~/.claude/local-mcp-servers.json (written by
 # stack/mcp-groups/mcp_sync.py) and --strict-mcp-config keeps the others
 # out; repos-ci, ops and mail come with the subagents that --agents
