@@ -26,6 +26,13 @@ services:
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=utility
       - SSH_AUTH_SOCK=/ssh-agent.sock
+      # For ${VAR} in the MCP headers of the ops and repos-ci sub-agents
+      # (~/containers/openhands/agents): OpenHands does not decrypt headers
+      # stored there, and plain ones would put the tokens in those files.
+      - GITHUB_PERSONAL_ACCESS_TOKEN=${GITHUB_PERSONAL_ACCESS_TOKEN:-}
+      - GITLAB_MCP_TOKEN=${GITLAB_MCP_TOKEN:-}
+      - HA_MCP_TOKEN=${HA_MCP_TOKEN:-}
+      - JENKINS_MCP_TOKEN=${JENKINS_MCP_TOKEN:-}
     volumes:
       - ~/containers/openhands:/home/openhands/.openhands
       - ~/agent-projects:/projects
