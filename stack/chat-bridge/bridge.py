@@ -23,7 +23,7 @@ a fresh conversation launched on that profile. It stays sticky across
 
 Anyone who can message the bot can make the orchestrator run shell
 commands, read/write the mounted workspace, and reach the docker socket
-it has access to. ALLOWED_TELEGRAM_CHAT_IDS / ALLOWED_DISCORD_CHANNEL_IDS
+it has access to. TELEGRAM_ALLOWED_CHAT_IDS / DISCORD_ALLOWED_CHANNEL_IDS
 are not a nicety here -- treat them like a root shell allow-list.
 """
 
@@ -311,7 +311,7 @@ class OpenHandsClient:
     async def status(self, store: ConversationStore, chat_key: str) -> str:
         """Report this chat's conversation state without waiting on it.
 
-        Deliberately does not take the per-chat lock (unlike ask/switch_model)
+        Deliberately does not take the per-chat lock (unlike ask)
         so it still answers while a slow/stuck ask() is holding that lock --
         that's the whole point of a status check.
         """
