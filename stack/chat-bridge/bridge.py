@@ -127,6 +127,15 @@ class ConversationStore:
         self._save()
 
 
+# How often _send_message posts a message, and the words by which it knows
+# OpenHands' MCPTimeoutError in the body of a 500. After a 500 the agent
+# server closes its connection; without the pause, OpenHands' own proxy
+# reuses that connection for the resend and answers 502.
+_SEND_TRIES = 4
+_RESEND_PAUSE_SECS = 2.0
+_MCP_TIMEOUT_TEXT = "MCP tool listing timed out"
+
+
 class OpenHandsClient:
     def __init__(self):
         self._client = httpx.AsyncClient(
@@ -372,16 +381,42 @@ class OpenHandsClient:
             log.exception("Failed to stop conversation %s before restart", conversation_id)
         return "Stopped and forgot this chat's conversation. Your next message starts a fresh one."
 
+    async def _send_message(self, conversation_id: str, text: str) -> None:
+        """Post `text` and start the turn, resending after an MCP timeout.
+
+        A conversation's first message starts all its MCP servers, and
+        OpenHands answers 500 if they take over 30 s (a limit it does not let
+        us set), as when npx still has to download them. It fails before it
+        stores the message, so resending cannot duplicate it, and each try
+        goes on from what the last one downloaded.
+
+        Raises httpx.HTTPStatusError when the last try times out too, or at
+        once for any other error answer: the message may have been stored.
+        An httpx.HTTPError from the request itself is passed on.
+        """
+        url = f"/api/conversations/{conversation_id}/events"
+        event = {
+            "role": "user",
+            "content": [{"type": "text", "text": text}],
+            "run": True,
+        }
+        for attempt in range(_SEND_TRIES):
+            if attempt:
+                await asyncio.sleep(_RESEND_PAUSE_SECS)
+            response = await self._client.post(url, json=event)
+            if (response.status_code != 500
+                    or _MCP_TIMEOUT_TEXT not in response.text):
+                break
+            log.warning("MCP servers of %s started too slowly (try %d of %d)",
+                        conversation_id, attempt + 1, _SEND_TRIES)
+        response.raise_for_status()
+
     async def ask(self, store: ConversationStore, chat_key: str, text: str) -> str:
         """Send `text` into the conversation mapped to chat_key, wait for the reply."""
         async with self._lock_for(chat_key):
             conversation_id = await self._ensure_conversation(store, chat_key)
 
-            send_resp = await self._client.post(
-                f"/api/conversations/{conversation_id}/events",
-                json={"role": "user", "content": [{"type": "text", "text": text}], "run": True},
-            )
-            send_resp.raise_for_status()
+            await self._send_message(conversation_id, text)
 
             elapsed = 0.0
             while elapsed < POLL_TIMEOUT_SECS:
