@@ -136,6 +136,7 @@ class ConversationStore:
 _SEND_TRIES = 4
 _RESEND_PAUSE_SECS = 2.0
 _MCP_TIMEOUT_TEXT = "MCP tool listing timed out"
+_TELEGRAM_UPDATES = 256
 _DROPPED_REPLY = "(dropped by /restart or /agent)"
 _NOT_STOPPED_NOTE = ("Could not stop the old conversation: it may still be "
                      "running. Check the agent-canvas UI.")
@@ -770,7 +771,10 @@ async def run_telegram(client: OpenHandsClient, store: ConversationStore):
     # ask() would sit queued behind it and never run -- defeating the point
     # of a status check. status()/restart() skip OpenHandsClient's own
     # per-chat lock for the same reason; this is the other half of that fix.
-    app = ApplicationBuilder().token(TELEGRAM_BOT_TOKEN).concurrent_updates(8).build()
+    # Every message still waiting for its reply counts, in all chats, so the
+    # limit is far above what people send while waiting.
+    app = (ApplicationBuilder().token(TELEGRAM_BOT_TOKEN)
+           .concurrent_updates(_TELEGRAM_UPDATES).build())
     app.add_handler(CommandHandler("model", on_model))
     app.add_handler(CommandHandler("agent", on_agent))
     app.add_handler(CommandHandler("status", on_status))

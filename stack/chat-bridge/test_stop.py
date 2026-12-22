@@ -233,6 +233,17 @@ class StopTest(unittest.IsolatedAsyncioTestCase):
                 mock.AsyncMock(side_effect=OSError)())
         self.assertIn("no response text", reply)
 
+    async def test_waiting_telegram_messages_leave_room_for_restart(self):
+        with mock.patch("telegram.ext.ApplicationBuilder.build",
+                        side_effect=InterruptedError), \
+                mock.patch.object(bridge, "TELEGRAM_BOT_TOKEN", "0:test"), \
+                mock.patch("telegram.ext.ApplicationBuilder.concurrent_updates",
+                           autospec=True,
+                           side_effect=lambda builder, _: builder) as limit:
+            with self.assertRaises(InterruptedError):
+                await bridge.run_telegram(self.client, self.store)
+        self.assertGreater(limit.call_args.args[1], 100)
+
 
 if __name__ == "__main__":
     unittest.main()
