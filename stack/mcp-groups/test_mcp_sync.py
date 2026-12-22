@@ -584,6 +584,14 @@ class CodexTest(unittest.TestCase):
                                         {"site": self.HELPED})
         self.assertEqual(notes, ["  set KEY in %s" % env.name])
 
+    def test_env_notes_name_a_variable_the_env_file_leaves_empty(self):
+        with tempfile.NamedTemporaryFile("w") as env:
+            env.write("TOKEN=x\nKEY=\n")
+            env.flush()
+            notes = mcp_sync._env_notes({"env_file": env.name},
+                                        {"site": self.HELPED})
+        self.assertEqual(notes, ["  set KEY in %s" % env.name])
+
     def test_env_notes_are_empty_for_a_client_without_env_file(self):
         self.assertEqual(mcp_sync._env_notes({}, {"site": self.HELPED}), [])
 

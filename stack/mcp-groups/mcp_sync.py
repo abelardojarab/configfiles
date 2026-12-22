@@ -585,7 +585,7 @@ def _add_entries(client_format, text, entries, shaped):
 
 
 def _env_notes(client, entries):
-    """Returns a line per helper secret VAR missing from the client's env_file.
+    """Returns a line per helper secret VAR unset or empty in env_file.
 
     A Codex helper entry names a header's VAR, which Codex reads from
     env_file (~/.codex/.env); a missing env_file lacks every VAR. A stdio
@@ -602,7 +602,7 @@ def _env_notes(client, entries):
     except FileNotFoundError:
         have = {}
     return ["  set %s in %s" % (name, client["env_file"])
-            for name in sorted(names - set(have))]
+            for name in sorted(names) if not have.get(name)]
 
 
 def _opencode_notes(client, entries):
