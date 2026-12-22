@@ -1,9 +1,10 @@
 # The MCP servers every client loads, by group. mcp_sync.py reads this file;
 # a server is added here first, then to the clients that `check` names.
 #
-# A role loads whole groups, never single servers: orchestrators and light
-# wrappers load web-info and local and reach the rest through the repos-ci,
-# ops and mail subagents; setups that defer MCP tools load every group.
+# A role loads whole groups, never single servers. Orchestrators and light
+# wrappers load web-info and local, and reach other groups through subagents
+# or by naming them to ask-gemini. Setups that defer MCP tools load every
+# group.
 
 groups:
   web-info: [fetch, search, brave-search, context7, firecrawl, stocks,
@@ -15,7 +16,8 @@ groups:
         elasticsearch, mlflow, minio]
   mail: [mail]
   minecraft: [minecraft]
-
+  nextcloud: [nextcloud]
+  browser: [playwright]
 
 # Every server, as a new client entry gets it. An HTTP server has a `url`
 # and may send `headers`; a stdio server has a `command`, `args` and `env`.
@@ -187,6 +189,22 @@ servers:
     headers: {Authorization: "Bearer ${MINECRAFT_MCP_TOKEN}"}
     timeout: 180
     offer_all_tools: true
+
+  # nextcloud
+  nextcloud:
+    url: {host: "http://127.0.0.1:18112/mcp",
+          stack: "http://nextcloud-mcp:8000/mcp"}
+    # The server holds no login: each client sends the whole Basic header.
+    headers: {Authorization: "${NEXTCLOUD_MCP_AUTH}"}
+    timeout: 120
+
+  # browser
+  playwright:
+    # Through browser-gateway: playwright-mcp's own network has no other
+    # way in.
+    url: {host: "http://127.0.0.1:18113/mcp",
+          stack: "http://browser-gateway:8931/mcp"}
+    timeout: 120
 
 # Each client's config file (on the host), its format, its network and the
 # groups it loads; `all` means every group. code-server's files are on the

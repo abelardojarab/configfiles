@@ -470,7 +470,7 @@ def _gate_opencode(data, server, group):
 
     opencode loads every MCP tool into every agent unless a tools map turns
     it off, so a new server stays off except in the subagent named after
-    its group (repos-ci, ops, mail), if there is one. Only an agent with a
+    its group (such as repos-ci), if there is one. Only an agent with a
     tools map is changed: one without inherits the global off, even
     group's. A web-info or local server has no such subagent, so it stays
     off everywhere until it is turned on where its group is loaded.
