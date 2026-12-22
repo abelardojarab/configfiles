@@ -95,7 +95,8 @@ class WrapperTest(unittest.TestCase):
                     [self.command(f"claude-orchestrator-{planner}")])
                 self.assertIn(f"tokens={tokens}", log)
                 self.assertIn(
-                    "claude-agents-json repos-ci ops mail minecraft\n", log)
+                    "claude-agents-json repos-ci ops mail minecraft "
+                    "nextcloud browser\n", log)
 
     def test_qwen_and_laguna_pick_their_model(self):
         for name in ("claude-qwen", "claude-laguna"):

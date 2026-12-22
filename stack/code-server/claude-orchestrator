@@ -9,8 +9,8 @@
 # network. --mcp-config loads the web-info and local groups from
 # ~/.claude/local-mcp-servers-orchestrator.json (written by
 # stack/mcp-groups/mcp_sync.py). --strict-mcp-config keeps the other
-# servers out; repos-ci, ops, mail and minecraft come with the subagents
-# that --agents passes, which strict mode does not skip.
+# servers out; repos-ci, ops, mail, minecraft, nextcloud and browser come
+# with the subagents that --agents passes, which strict mode does not skip.
 #
 # --permission-mode dontAsk: auto mode's Bash classifier asks a real
 # Anthropic model, which this proxy does not serve. With
@@ -47,7 +47,8 @@ for arg in "$@"; do
     -p | --print) print_mode=1 ;;
   esac
 done
-subagents="$(claude-agents-json repos-ci ops mail minecraft)" || exit 1
+subagents="$(claude-agents-json repos-ci ops mail minecraft nextcloud \
+  browser)" || exit 1
 set -- --agent "$agent" \
   --mcp-config "$HOME/.claude/local-mcp-servers-orchestrator.json" \
   --strict-mcp-config --agents "$subagents" \
