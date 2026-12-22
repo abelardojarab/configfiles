@@ -58,6 +58,38 @@ services:
           create_host_path: false
       - ~/.ssh/known_hosts:/home/openhands/.ssh/known_hosts:ro
       - ~/.ssh/config:/home/openhands/.ssh/config:ro
+      # Package caches of the npx and uvx MCP servers. Without them the
+      # first conversation after a recreate downloads every server, passes
+      # OpenHands' 30 s MCP limit and fails with a 500. stocks and weather
+      # keep their npm caches in /tmp. All of .local, not only .local/share/uv
+      # where uv keeps Pythons: Docker would make the parents root's. The
+      # image has no .local to hide. The host directories must exist, owned
+      # by uid 10001; long form so Docker never creates them as root.
+      - type: bind
+        source: ~/containers/openhands/cache/home-cache
+        target: /home/openhands/.cache
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ~/containers/openhands/cache/home-local
+        target: /home/openhands/.local
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ~/containers/openhands/cache/npm
+        target: /home/openhands/.npm
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ~/containers/openhands/cache/npm
+        target: /tmp/.npm
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ~/containers/openhands/cache/npm
+        target: /tmp/npm-cache
+        bind:
+          create_host_path: false
 
   chat-bridge:
     build: ./chat-bridge
