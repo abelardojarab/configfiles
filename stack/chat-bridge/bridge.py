@@ -657,6 +657,25 @@ async def _safe_call(coro, log_prefix: str, label: str) -> str:
         return f"({label} call failed -- see chat-bridge logs)"
 
 
+async def ask_while_typing(client: OpenHandsClient, store: ConversationStore,
+                           chat_key: str, text: str,
+                           typing: Coroutine[None, None, object]) -> str:
+    """Return ask()'s reply, or _safe_call()'s note; typing runs meanwhile.
+
+    typing must not be awaited first: a /restart that came during it would
+    not find this message, which would then run in the next conversation.
+    """
+    indicator = asyncio.create_task(typing)
+    try:
+        return await _safe_call(client.ask(store, chat_key, text),
+                                f"{chat_key}: orchestrator", "orchestrator")
+    finally:
+        indicator.cancel()
+        [error] = await asyncio.gather(indicator, return_exceptions=True)
+        if isinstance(error, Exception):
+            log.warning("%s: typing indicator failed: %r", chat_key, error)
+
+
 async def handle_model_command(client: OpenHandsClient, store: ConversationStore, chat_key: str, arg: str) -> str:
     """`/model` with no argument lists profiles; `/model <name>` switches this chat to it."""
     arg = arg.strip()
@@ -736,11 +755,10 @@ async def run_telegram(client: OpenHandsClient, store: ConversationStore):
         if chat is None or message is None or not message.text or not _allowed(chat.id):
             return
 
-        await context.bot.send_chat_action(chat_id=chat.id, action=ChatAction.TYPING)
-        reply = await _safe_call(
-            client.ask(store, f"telegram:{chat.id}", message.text),
-            "Telegram: orchestrator", "orchestrator",
-        )
+        reply = await ask_while_typing(
+            client, store, f"telegram:{chat.id}", message.text,
+            context.bot.send_chat_action(
+                chat_id=chat.id, action=ChatAction.TYPING))
 
         for part in chunk(reply, 4000):
             await message.reply_text(part)
@@ -835,11 +853,13 @@ async def run_discord(client: OpenHandsClient, store: ConversationStore):
                 await message.channel.send(part)
             return
 
-        async with message.channel.typing():
-            reply = await _safe_call(
-                client.ask(store, f"discord:{message.channel.id}", message.content),
-                "Discord: orchestrator", "orchestrator",
-            )
+        async def keep_typing():
+            async with message.channel.typing():
+                await asyncio.Event().wait()
+
+        reply = await ask_while_typing(
+            client, store, f"discord:{message.channel.id}", message.content,
+            keep_typing())
 
         for part in chunk(reply, 1900):
             await message.channel.send(part)

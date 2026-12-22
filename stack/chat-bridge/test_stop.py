@@ -207,6 +207,32 @@ class StopTest(unittest.IsolatedAsyncioTestCase):
         for request in (_CREATE, _EVENTS, _SWITCH):
             self.assertEqual(self.requests.count(request), 1)
 
+    async def test_restart_during_the_typing_indicator_drops_the_message(self):
+        self.assertIn("dropped", await self.settle(bridge.ask_while_typing(
+            self.client, self.store, "chat", "hi", self.restart())))
+        self.assertNotIn(_EVENTS, self.requests)
+
+    async def test_typing_indicator_ends_with_the_reply_and_no_warning(self):
+        ended = asyncio.Event()
+
+        async def typing():
+            try:
+                await asyncio.Event().wait()
+            finally:
+                ended.set()
+
+        with self.assertNoLogs("chat-bridge", "WARNING"):
+            await asyncio.wait_for(bridge.ask_while_typing(
+                self.client, self.store, "chat", "hi", typing()), 1)
+        self.assertTrue(ended.is_set())
+
+    async def test_failed_typing_indicator_is_logged_and_keeps_the_reply(self):
+        with self.assertLogs("chat-bridge", "WARNING"):
+            reply = await bridge.ask_while_typing(
+                self.client, self.store, "chat", "hi",
+                mock.AsyncMock(side_effect=OSError)())
+        self.assertIn("no response text", reply)
+
 
 if __name__ == "__main__":
     unittest.main()
