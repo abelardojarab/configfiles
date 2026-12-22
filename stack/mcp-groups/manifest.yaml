@@ -18,6 +18,7 @@ groups:
   minecraft: [minecraft]
   nextcloud: [nextcloud]
   browser: [playwright]
+  3d-print: [openscad, print]
 
 # Every server, as a new client entry gets it. An HTTP server has a `url`
 # and may send `headers`; a stdio server has a `command`, `args` and `env`.
@@ -205,6 +206,17 @@ servers:
     url: {host: "http://127.0.0.1:18113/mcp",
           stack: "http://browser-gateway:8931/mcp"}
     timeout: 120
+
+  # 3d-print
+  openscad:
+    url: {host: "http://127.0.0.1:18114/mcp",
+          stack: "http://openscad-mcp:8000/mcp"}
+    timeout: 300
+  print:
+    # Uploading a long print's G-code takes minutes.
+    url: {host: "http://127.0.0.1:18115/mcp",
+          stack: "http://print-mcp:8000/mcp"}
+    timeout: 900
 
 # Each client's config file (on the host), its format, its network and the
 # groups it loads; `all` means every group. code-server's files are on the

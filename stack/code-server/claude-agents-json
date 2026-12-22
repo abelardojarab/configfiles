@@ -4,8 +4,8 @@
 The claude-* wrappers run Claude Code with --strict-mcp-config, which
 skips the MCP servers in agent files' frontmatter but not those of
 agents passed with --agents; this passes the subagents that bring
-repos-ci, ops, mail, minecraft, nextcloud and browser. A copy of the
-host's ~/.claude/mcp-helpers/agents-json.
+repos-ci, ops, mail, minecraft, nextcloud, browser and 3d-print. A copy
+of the host's ~/.claude/mcp-helpers/agents-json.
 
 Usage: claude-agents-json repos-ci ops
 """
