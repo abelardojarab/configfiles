@@ -170,6 +170,8 @@ class OpenHandsClient:
             timeout=httpx.Timeout(connect=10.0, read=90.0, write=30.0, pool=10.0),
         )
         self._locks: dict[str, asyncio.Lock] = {}
+        # Held while a chat's conversation is looked up or created.
+        self._creation_locks: dict[str, asyncio.Lock] = {}
         # Each chat's calls that its next /restart or /agent cancels.
         self._droppable: dict[str, weakref.WeakSet[asyncio.Task[str]]] = {}
         # The calls so cancelled, to tell them from ones a shutdown cancels.
@@ -243,12 +245,22 @@ class OpenHandsClient:
         return resp.status_code == 200
 
     async def _ensure_conversation(self, store: ConversationStore, chat_key: str) -> str:
-        conversation_id = store.get_conversation(chat_key)
-        if conversation_id is None or not await self._conversation_is_valid(conversation_id):
-            conversation_id = await self._create_conversation(store, chat_key)
-            store.set_conversation(chat_key, conversation_id)
-            log.info("chat=%s -> new conversation %s", chat_key, conversation_id)
-        return conversation_id
+        """Return the chat's conversation, creating one if none is valid.
+
+        Takes a lock of its own, as /model does not wait for the one ask()
+        holds: two creations at once would leave the chat with only one.
+        Raises httpx.HTTPError when OpenHands cannot check or create it.
+        """
+        async with self._creation_locks.setdefault(chat_key, asyncio.Lock()):
+            conversation_id = store.get_conversation(chat_key)
+            if (conversation_id is None
+                    or not await self._conversation_is_valid(conversation_id)):
+                conversation_id = await self._create_conversation(
+                    store, chat_key)
+                store.set_conversation(chat_key, conversation_id)
+                log.info("chat=%s -> new conversation %s",
+                         chat_key, conversation_id)
+            return conversation_id
 
     async def _live_state(self, conversation_id: str) -> tuple[str | None, str | None]:
         """Best-effort (active_model, active_agent_profile_name) for a live

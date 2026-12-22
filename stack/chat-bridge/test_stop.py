@@ -200,6 +200,13 @@ class StopTest(unittest.IsolatedAsyncioTestCase):
         self.answers[_INTERRUPT] = (500, "")
         self.assertIn("Could not stop", await self.ask())
 
+    async def test_message_and_model_switch_share_a_new_conversation(self):
+        self.store.pop_conversation("chat")
+        await asyncio.gather(
+            self.ask(), self.client.switch_model(self.store, "chat", "fast"))
+        for request in (_CREATE, _EVENTS, _SWITCH):
+            self.assertEqual(self.requests.count(request), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
