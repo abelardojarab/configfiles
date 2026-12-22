@@ -279,6 +279,7 @@ class ParseTest(unittest.TestCase):
                    "fetch": {"command": "uvx"}}
         for client_format, key in (
                 ("claude", "mcpServers"), ("vscode", "servers"),
+                ("copilot", "mcpServers"),
                 ("opencode", "mcp"), ("hermes", "mcp_servers")):
             with self.subTest(client_format=client_format):
                 self.assertEqual(
@@ -742,6 +743,18 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(json.loads(written)["mcpServers"]["fetch"],
                          {"type": "stdio", "command": "uvx",
                           "args": ["mcp-server-fetch"]})
+
+    def test_copilot_entries_turn_every_tool_on(self):
+        path = self.client("copilot", "{}", format="copilot")
+        self.run_sync(True)
+        with open(path) as config:
+            servers = json.load(config)["mcpServers"]
+        self.assertEqual(servers["fetch"],
+                         {"type": "stdio", "command": "uvx",
+                          "args": ["mcp-server-fetch"], "tools": ["*"]})
+        self.assertEqual(servers["grafana"],
+                         {"type": "http", "url": "http://s/mcp",
+                          "tools": ["*"]})
 
     def test_a_failed_write_leaves_the_file_and_no_temporary_file(self):
         path = self.client("claude", "{}")

@@ -41,6 +41,7 @@ _SECRET = re.compile(r"\$\{(\w+)\}")
 _WRITERS = {
     "claude": ("inline", "helper"),
     "vscode": ("inline",),
+    "copilot": ("inline",),
     "codex": ("inline", "helper"),
     "opencode": ("env",),
 }
@@ -52,7 +53,8 @@ _CODEX_TABLE = re.compile(r"""^\[\s*mcp_servers\s*\.\s*
 _CODEX_URL = re.compile(r"""^url\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 # The key that holds the server map in each JSON or YAML format.
 _SERVER_KEYS = {"claude": "mcpServers", "vscode": "servers",
-                "opencode": "mcp", "hermes": "mcp_servers"}
+                "copilot": "mcpServers", "opencode": "mcp",
+                "hermes": "mcp_servers"}
 _FORMATS = frozenset(_SERVER_KEYS) | {"codex"}
 _BRACKETS = {"[": 1, "]": -1}
 _UNSET = object()  # a client field the manifest leaves out
@@ -438,6 +440,14 @@ def _json_entry(server, entry):
     return out
 
 
+def _copilot_entry(server, entry):
+    """Returns a Copilot mcp-config.json entry for a neutral entry.
+
+    It is a Claude entry that also turns every tool of the server on.
+    """
+    return dict(_json_entry(server, entry), tools=["*"])
+
+
 def _opencode_entry(_server, entry):
     """Returns an opencode.json mcp entry for a neutral entry."""
     url = entry.get("url")
@@ -531,6 +541,7 @@ def _codex_table(server, entry):
 _JSON_SHAPES = {
     "claude": _json_entry,
     "vscode": _json_entry,
+    "copilot": _copilot_entry,
     "opencode": _opencode_entry,
 }
 

@@ -272,9 +272,10 @@ clients:
     network: stack
     groups: all
     secrets: inline
+  # code-server's VS Code moved its User/mcp.json into Copilot's config.
   vscode-code-server:
-    path: ~/containers/code-server/config/data/User/mcp.json
-    format: vscode
+    path: ~/containers/code-server/config/.copilot/mcp-config.json
+    format: copilot
     network: stack
     groups: all
     secrets: inline
