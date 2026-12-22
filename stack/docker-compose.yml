@@ -490,6 +490,42 @@ services:
     volumes:
       - ~/workspace:/home/abelardojara/workspace
 
+  openscad-mcp:
+    # Designs 3D parts for the agents: writes, renders, measures and
+    # exports OpenSCAD models (github.com/RobertCoop/openscad-mcp, pinned
+    # in openscad-mcp/Dockerfile). A model is a program the agents write,
+    # so it mounts only ~/workspace/3d-print.
+    build: ./openscad-mcp
+    container_name: openscad-mcp
+    restart: unless-stopped
+    init: true
+    # The host user, so the models are yours.
+    user: "501:501"
+    read_only: true
+    tmpfs:
+      - /tmp:size=2g,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    mem_limit: 8g
+    working_dir: /home/abelardojara/workspace/3d-print
+    environment:
+      - HOME=/tmp
+      - MCP_TRANSPORT=http
+      - MCP_HOST=0.0.0.0
+      - MCP_PORT=8000
+      # Off, as mem_limit does its job: the default, 4 GiB of address
+      # space, crashes OpenSCAD's drawing on a host with many cores.
+      - MCP_MAX_MEMORY_MB=0
+      - "MCP_ALLOWED_PATHS=/home/abelardojara/workspace/3d-print:\
+        /usr/share/openscad/libraries"
+    ports:
+      - "127.0.0.1:18114:8000"
+    volumes:
+      - ~/workspace/3d-print:/home/abelardojara/workspace/3d-print
+
   # Read-only Slurm MCP server for LibreChat, OpenHands, Hermes and
   # code-server. It listens on the Docker bridge address 172.17.0.1,
   # where stack containers and Hermes reach it; it is not bound to a LAN
