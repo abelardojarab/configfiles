@@ -14,12 +14,17 @@ _TRIANGLE = numpy.dtype([("normal", "<f4", 3), ("corners", "<f4", (3, 3)),
                          ("unused", "<u2")])
 
 
+def tops(kinds):
+    """Return the index of each column's highest block, 0 if it has none."""
+    filled = kinds > 0
+    highest = kinds.shape[2] - 1 - numpy.argmax(filled[:, :, ::-1], axis=2)
+    highest[~filled.any(axis=2)] = 0  # argmax finds nothing there.
+    return highest
+
+
 def ground(kinds):
     """Return the index of the lowest ground, ignoring a few deep holes."""
-    filled = kinds > 0
-    tops = kinds.shape[2] - 1 - numpy.argmax(filled[:, :, ::-1], axis=2)
-    tops[~filled.any(axis=2)] = 0  # argmax finds nothing there.
-    return int(numpy.percentile(tops, 2))
+    return int(numpy.percentile(tops(kinds), 2))
 
 
 def outline(kinds, x, z, floor):

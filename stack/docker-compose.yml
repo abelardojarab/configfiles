@@ -1962,8 +1962,9 @@ services:
     # BlueMap (minecraft-java:8100) in a headless Chromium, saves what it
     # drew under ~/workspace/agent-files and has office-mcp share it
     # (minecraft-map-mcp/server.py). playwright-mcp cannot do this: it is
-    # kept off the home network. Also exports an area as a 3D model, from
-    # the world save, which print-mcp draws and shares.
+    # kept off the home network. From the world save it also draws an area
+    # as text, and exports one as a 3D model, which print-mcp draws and
+    # shares.
     build: ./minecraft-map-mcp
     container_name: minecraft-map-mcp
     restart: unless-stopped

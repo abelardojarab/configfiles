@@ -31,6 +31,7 @@ from mcp.server.mcpserver import MCPServer  # pylint: disable=import-error
 from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
     ToolError)
 
+import blockmap
 import places
 import server
 import world
@@ -461,6 +462,41 @@ class ExportTest(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(name=name, value=value):
                     reply = await self._call(x=0, z=0, **{name: value})
                     self.assertEqual(reply.is_error, refused)
+
+
+class BlockMapTest(unittest.IsolatedAsyncioTestCase):
+    async def _call(self, **arguments):
+        async with mcp.Client(server.server) as client:
+            return await client.call_tool("read_block_map", arguments)
+
+    async def test_draws_the_area_around_a_point_from_the_asked_height(self):
+        kinds = numpy.ones((4, 6, world.HEIGHT), numpy.uint8)
+        with mock.patch.object(world, "read", return_value=kinds) as read:
+            reply = await self._call(x=10, z=-20, width=4, depth=6,
+                                     ground_y=300)
+        read.assert_called_once_with(Path("/region"), 8, -23, 4, 6)
+        self.assertEqual(reply.content[0].text,
+                         blockmap.draw(kinds, 8, -23, 300))
+
+    async def test_says_why_the_world_cannot_be_read(self):
+        with mock.patch.object(world, "read", side_effect=world.WorldError(
+                "nobody has explored 0, 0 yet")):
+            reply = await self._call(x=0, z=0)
+        self.assertTrue(reply.is_error)
+        self.assertIn("nobody has explored", reply.content[0].text)
+
+    async def test_refuses_an_area_or_height_out_of_range(self):
+        def read(_, *area):
+            return numpy.ones((*area[2:], world.HEIGHT), numpy.uint8)
+
+        with mock.patch.object(world, "read", read):
+            for name, low, high in (("width", 1, 128), ("depth", 1, 128),
+                                    ("ground_y", -64, 319)):
+                for value, refused in ((low - 1, True), (low, False),
+                                       (high, False), (high + 1, True)):
+                    with self.subTest(name=name, value=value):
+                        reply = await self._call(x=0, z=0, **{name: value})
+                        self.assertEqual(reply.is_error, refused)
 
 
 if __name__ == "__main__":

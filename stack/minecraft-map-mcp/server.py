@@ -1,4 +1,4 @@
-"""MCP server for pictures and 3D models of the Minecraft world.
+"""MCP server for pictures, maps and 3D models of the Minecraft world.
 
 The bot of minecraft-mcp sees blocks, not pictures. BlueMap, a mod on the
 server, draws the world as a web page. This server opens that page in a
@@ -8,6 +8,7 @@ puts the file in Nextcloud, so this container holds no password.
 For a model it reads the blocks from the world save (world.py), makes a
 solid of them (model.py) and has print-mcp draw it and put it in Nextcloud.
 places.py finds a building by the name the town's NPCs know it by.
+blockmap.py draws the same blocks as text, for their coordinates.
 """
 # The host's pylint predates Python 3.12, which the image runs.
 # pylint: disable=no-member,unsubscriptable-object
@@ -33,6 +34,7 @@ from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
 from mcp.types import ToolAnnotations  # pylint: disable=import-error
 from playwright import async_api  # pylint: disable=import-error
 
+import blockmap
 import model
 import places
 import world
@@ -45,6 +47,7 @@ _MODELS = Path("/home/abelardojara/workspace/3d-print/models")
 _REGIONS = Path("/region")
 _BOTS = Path("/ai-bots")
 _MAX_SIDE = 256  # Blocks: about 650,000 triangles for the city.
+_MAX_MAP_SIDE = 128  # Blocks: some 20,000 characters of text.
 _SIDE = 48  # For a point with nothing to tell its size.
 _REACH = 64  # How far around a point to look for its building's walls.
 _MARGIN = 3  # Blocks of ground to show around a building.
@@ -106,6 +109,7 @@ server = MCPServer("minecraft-map", instructions=(
     "Takes pictures of the family Minecraft server from above, of the city "
     "or of any coordinates, and exports a building, by name, or an area as "
     "a 3D model to view or print. Always give the user the links it returns. "
+    "For exact coordinates, like a building's edges, use read_block_map. "
     "The print server slices and prints a model."))
 
 
@@ -316,6 +320,36 @@ def find_places(query: str = "") -> str:
     one, places known only from the text of a sign are listed too.
     """
     return places.listing(_BOTS, query)
+
+
+@server.tool(annotations=ToolAnnotations(
+    readOnlyHint=True, openWorldHint=False))
+def read_block_map(
+        x: int, z: int,
+        width: Annotated[int, pydantic.Field(ge=1, le=_MAX_MAP_SIDE)] = 64,
+        depth: Annotated[int, pydantic.Field(ge=1, le=_MAX_MAP_SIDE)] = 64,
+        ground_y: Annotated[int | None, pydantic.Field(
+            ge=world.BOTTOM, lt=world.BOTTOM + world.HEIGHT)] = None) -> str:
+    """Read which blocks stand where, in a text map with exact coordinates.
+
+    Use it to find a building's edges, for example before export_model. x
+    and z are the middle of the area, width its blocks from west to east
+    and depth from north to south.
+
+    The map shows how far each column rises above ground_y, or above the
+    area's lowest ground without it. Raise ground_y to leave out low things,
+    like a pier beside a ship. First come the groups of touching columns
+    with their edges, then a line for each z with the x that rise.
+
+    Water is a block here. Torches, signs, plants, rails and the like are
+    left out. It shows the overworld as last saved, up to five minutes ago.
+    """
+    west, north = x - width // 2, z - depth // 2
+    try:
+        kinds = world.read(_REGIONS, west, north, width, depth)
+    except world.WorldError as err:
+        raise ToolError(str(err)) from err
+    return blockmap.draw(kinds, west, north, ground_y)
 
 
 if __name__ == "__main__":
