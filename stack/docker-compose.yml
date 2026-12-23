@@ -426,6 +426,11 @@ services:
       # same in-container path as OpenHands' workspace mount so paths shown
       # in tool output are consistent between the two apps.
       - ~/workspace:/home/abelardojara/workspace
+      # Covers the stack's secrets, as agents run commands here. LibreChat
+      # gets the values it needs from environment above. Edit .env in place:
+      # a tool that replaces it on the host (sed -i, mv, many editors)
+      # uncovers it here until librechat is recreated.
+      - /dev/null:/home/abelardojara/workspace/configfiles/stack/.env:ro
 
   image-gen:
     # OpenAI images API for LibreChat's image tools, backed by
