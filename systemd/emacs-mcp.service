@@ -1,0 +1,22 @@
+[Unit]
+Description=emacs-mcp: the user's Emacs for the agents, over HTTP
+Documentation=file:%h/workspace/configfiles/stack/emacs-mcp/server.py
+
+[Service]
+# The Docker bridge address, where the host and the stack's containers
+# (as host.docker.internal) reach it; not a LAN address.
+Environment=BIND=172.17.0.1
+Environment=PORT=18118
+# The server reads its bearer token, EMACS_MCP_TOKEN, from stack/.env
+# itself, so this unit does not pass the rest of that file on.
+Environment=EMACS_MCP_ENV_FILE=%h/workspace/configfiles/stack/.env
+ExecStart=%h/.local/bin/uv run --quiet --python 3.12 --script %h/workspace/configfiles/stack/emacs-mcp/server.py
+# Before Docker has made 172.17.0.1 the bind fails; try again.
+Restart=on-failure
+RestartSec=15
+# This host keeps no user journal, so keep the output in a file.
+StandardOutput=append:%h/.cache/emacs-mcp.log
+StandardError=inherit
+
+[Install]
+WantedBy=default.target

@@ -55,11 +55,12 @@ class PlanTest(unittest.TestCase):
                 self.assertEqual(options, {"r_mcp_office": {}})
 
     def test_only_implementers_run_code_on_the_host(self):
-        entries = [prefix + server for server in ("jupyter", "tmux")
+        entries = [prefix + server for server in
+                   ("jupyter", "tmux", "emacs")
                    for prefix in (PIN, ALL)]
-        options = {"r_mcp_jupyter": {}, "r_mcp_tmux": {}}
+        options = {"r_mcp_jupyter": {}, "r_mcp_tmux": {}, "r_mcp_emacs": {}}
         deferred = {"r_mcp_jupyter": {"defer_loading": True},
-                    "r_mcp_tmux": {}}
+                    "r_mcp_tmux": {}, "r_mcp_emacs": {}}
         for agent_id, before, expected, expected_options in (
                 (ORCHESTRATOR, entries, [], {}),
                 (IMPLEMENTER, [], entries, deferred)):
@@ -68,7 +69,7 @@ class PlanTest(unittest.TestCase):
                                {"jupyter": ["r"]})
             with self.subTest(agent_id=agent_id):
                 self.assertEqual([tool for tool in tools if tool.endswith(
-                    ("_jupyter", "_tmux"))], expected)
+                    ("_jupyter", "_tmux", "_emacs"))], expected)
                 self.assertEqual(kept, expected_options)
 
     def test_only_orchestrators_lose_shell(self):

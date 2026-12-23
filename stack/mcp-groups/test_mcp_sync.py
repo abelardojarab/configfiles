@@ -997,8 +997,8 @@ class ManifestTest(unittest.TestCase):
         servers = mcp_sync._expected_servers(
             manifest, manifest["clients"]["claude-code-server-orchestrators"])
         self.assertTrue(servers)
-        self.assertNotIn("tmux", servers,
-                         "they have tmux in their own container")
+        self.assertFalse({"tmux", "emacs"} & set(servers),
+                         "they stay in their own container")
 
 
 if __name__ == "__main__":

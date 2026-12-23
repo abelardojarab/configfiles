@@ -30,7 +30,8 @@ groups:
   # run code on the host through jupyter. In LibreChat only the implementers
   # get it, and its orchestrators do not get jupyter either
   # (stack/librechat/agent_mcp_tools.py).
-  terminal: [tmux]
+  # emacs runs Lisp in the user's own Emacs, so it goes to the same agents.
+  terminal: [tmux, emacs]
 
 # Every server, as a new client entry gets it. An HTTP server has a `url`
 # and may send `headers`; a stdio server has a `command`, `args` and `env`.
@@ -246,6 +247,13 @@ servers:
     headers: {Authorization: "Bearer ${TMUX_MCP_TOKEN}"}
     # execute-command and the waiting tools wait up to 1500s.
     timeout: 1560
+  emacs:
+    # The user's running Emacs; eval-elisp runs Lisp there as the user.
+    url: {host: "http://172.17.0.1:18118/mcp",
+          stack: "http://host.docker.internal:18118/mcp"}
+    headers: {Authorization: "Bearer ${EMACS_MCP_TOKEN}"}
+    # The server gives up on a call after 45s.
+    timeout: 60
 
 # Each client's config file (on the host), its format, its network and the
 # groups it loads; `all` means every group. code-server's files are on the

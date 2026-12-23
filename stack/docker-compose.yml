@@ -15,8 +15,8 @@ services:
     extra_hosts:
       - "jaraberrocal.readmyblog.org:host-gateway"
       # The MCP servers that listen on the Docker bridge (slurm-mcp,
-      # read-only; ops-mcp, read-only but Zabbix; and jupyter-mcp and
-      # tmux-mcp, which run code on the host) are reached by this name.
+      # read-only; ops-mcp, read-only but Zabbix; and jupyter-mcp, tmux-mcp
+      # and emacs-mcp, which run code on the host) are reached by this name.
       - "host.docker.internal:host-gateway"
     environment:
       - AGENT_CANVAS_BASE_PATH=/canvas
@@ -32,6 +32,7 @@ services:
       - GITHUB_PERSONAL_ACCESS_TOKEN=${GITHUB_PERSONAL_ACCESS_TOKEN:-}
       - GITLAB_MCP_TOKEN=${GITLAB_MCP_TOKEN:-}
       - HA_MCP_TOKEN=${HA_MCP_TOKEN:-}
+      - EMACS_MCP_TOKEN=${EMACS_MCP_TOKEN:-}
       - JENKINS_MCP_TOKEN=${JENKINS_MCP_TOKEN:-}
       - NEXTCLOUD_MCP_AUTH=${NEXTCLOUD_MCP_AUTH:-}
       - OPS_JUPYTER_MCP_TOKEN=${OPS_JUPYTER_MCP_TOKEN:-}
@@ -330,8 +331,8 @@ services:
     extra_hosts:
       - "jaraberrocal.readmyblog.org:host-gateway"
       # The MCP servers that listen on the Docker bridge (slurm-mcp,
-      # read-only; ops-mcp, read-only but Zabbix; and jupyter-mcp and
-      # tmux-mcp, which run code on the host) are reached by this name.
+      # read-only; ops-mcp, read-only but Zabbix; and jupyter-mcp, tmux-mcp
+      # and emacs-mcp, which run code on the host) are reached by this name.
       - "host.docker.internal:host-gateway"
     environment:
       - HOST=0.0.0.0
@@ -381,6 +382,8 @@ services:
       - CODE_MCP_TOKEN=${CODE_MCP_TOKEN:-}
       # Bearer token for tmux-mcp on the host (librechat.yaml's tmux).
       - TMUX_MCP_TOKEN=${TMUX_MCP_TOKEN:-}
+      # Bearer token for emacs-mcp on the host (librechat.yaml's emacs).
+      - EMACS_MCP_TOKEN=${EMACS_MCP_TOKEN:-}
       # Bearer token for minecraft-mcp (librechat.yaml's minecraft).
       - MINECRAFT_MCP_TOKEN=${MINECRAFT_MCP_TOKEN:-}
       # Authorization header for nextcloud-mcp (librechat.yaml's nextcloud).
