@@ -35,7 +35,7 @@ agent="${name#claude-}"
 case "$agent" in
   orchestrator-astra) tokens=922000 ;;  # gpt-6.2-astra
   orchestrator-copilot) tokens=200000 ;;  # Copilot's claude-sonnet-5.5
-  orchestrator-glimmer) tokens=131072 ;;  # llama.cpp --ctx-size
+  orchestrator-glimmer) tokens=262144 ;;  # llama.cpp --ctx-size
   orchestrator-laguna | orchestrator-qwen) tokens=262144 ;;  # Ollama
   *)
     echo "$name: run it as claude-orchestrator-astra, -copilot," \

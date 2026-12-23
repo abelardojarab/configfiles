@@ -1541,12 +1541,13 @@ services:
   # Muse Glimmer 1.5 30B on llama.cpp. Not vLLM: the images with Glimmer
   # 1.5 need CUDA 13 and the host's 575 driver stops at 12.9. It shares
   # the RTX 4090 with code-server and Hermes, so it unloads after 10 idle
-  # minutes (18077 -> 1790 MiB used on the card) and takes about 5 seconds to
+  # minutes (19537 -> 1468 MiB used on the card) and takes about 5 seconds to
   # load again on the next request; /health and /v1/models do not wake it.
   # llama-server aborts when the model does not fit at wake-up, and Docker
-  # restarts it, so the entrypoint first waits for 17500 MiB free (the
-  # model and 131072 tokens of context take about 16700) instead of
-  # crash-looping beside whatever holds the card.
+  # restarts it, so the entrypoint first waits for 19300 MiB free (the
+  # model and 262144 tokens of context take about 18500) instead of
+  # crash-looping beside whatever holds the card. The model can take
+  # 1048576 tokens, but the card cannot: 524288 leaves it under 1 GiB.
   glimmer:
     # server-cuda12 of 2026-12-21, CUDA 12.8; a digest, so that only an
     # edit here moves it.
@@ -1566,7 +1567,7 @@ services:
       - /bin/sh
       - -c
       - |
-        min_free_mib=17500
+        min_free_mib=19300
         # PID 1 ignores SIGTERM without a trap; wait lets the trap run.
         trap 'exit 0' TERM INT
         while :; do
@@ -1587,7 +1588,7 @@ services:
       --port 8080
       --n-gpu-layers 999
       --flash-attn on
-      --ctx-size 131072
+      --ctx-size 262144
       --parallel 1
       --jinja
       --temp 1.0
