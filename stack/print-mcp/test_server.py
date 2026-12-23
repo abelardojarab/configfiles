@@ -439,6 +439,14 @@ class ServerTest(unittest.TestCase):
         with self.assertRaisesRegex(ToolError, "may be off"):
             server.printer_status()
 
+    def test_rotate_is_exactly_three_numbers_with_items_in_its_schema(self):
+        # VS Code's Copilot refuses a tool with an array without items.
+        tool = server.mcp._tool_manager.get_tool("slice_model")
+        rotate = tool.parameters["properties"]["rotate"]
+        self.assertEqual(rotate["type"], "array")
+        self.assertEqual(rotate["items"], {"type": "number"})
+        self.assertEqual((rotate["minItems"], rotate["maxItems"]), (3, 3))
+
 
 class NextcloudTest(unittest.TestCase):
     def test_nothing_is_sent_without_a_password(self):

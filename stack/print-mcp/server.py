@@ -35,9 +35,12 @@ import urllib.request
 import xml.etree.ElementTree
 import zipfile
 import zlib
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Annotated
 from typing import Literal
 
+import pydantic  # pylint: disable=import-error
 import trimesh  # pylint: disable=import-error
 import vtk  # pylint: disable=import-error
 from mcp.server.mcpserver import Image  # pylint: disable=import-error
@@ -411,7 +414,8 @@ def slice_model(path: str,
                 material: str = "pla", supports: bool | None = None,
                 infill: int | None = None, brim: bool = False,
                 scale: float = 1.0,
-                rotate: tuple[float, float, float] = (0, 0, 0)) -> str:
+                rotate: Annotated[Sequence[float], pydantic.Field(
+                    min_length=3, max_length=3)] = (0, 0, 0)) -> str:
     """Slice an STL, 3MF or OBJ file into G-code with the user's Cura.
 
     path is under /home/abelardojara/workspace/3d-print. material is one of
