@@ -9,6 +9,7 @@ stack/):
 """
 
 import asyncio
+import importlib.util
 import io
 import json
 import os
@@ -134,6 +135,8 @@ class HealthcheckTest(unittest.TestCase):
         self.assertEqual(self.check(OSError("refused")), 1)
 
 
+@unittest.skipUnless(importlib.util.find_spec("mlflow"),
+                     "needs MLflow; see the top of this file")
 class MlflowTest(unittest.TestCase):
     def test_only_read_tools_remain(self):
         import mlflow_readonly
