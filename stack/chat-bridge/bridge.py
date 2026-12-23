@@ -49,7 +49,7 @@ OPENHANDS_API_KEY_FILE = os.environ.get("OPENHANDS_API_KEY_FILE", "/run/secrets/
 OPENHANDS_WORKSPACE = os.environ.get("OPENHANDS_WORKSPACE", "/projects/workspace")
 STATE_FILE = Path(os.environ.get("CONVERSATIONS_STATE_FILE", "/data/conversations.json"))
 
-# Files office-mcp saved (stack/office-mcp), mounted read-only. A reply
+# Files that MCP servers such as office-mcp saved, mounted read-only. A reply
 # that names one of them gets it attached; no other path is ever sent.
 ATTACH_ROOT = Path(os.environ.get(
     "ATTACH_ROOT", "/home/abelardojara/workspace/agent-files"))

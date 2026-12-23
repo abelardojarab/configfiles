@@ -120,7 +120,7 @@ services:
       # without loosening its 600 permissions.
       - ~/containers/openhands/agent-canvas/api-key.txt:/run/secrets/openhands-api-key:ro
       - ~/containers/chat-bridge:/data
-      # office-mcp's output, read-only: replies naming a file there get
+      # The MCP servers' output, read-only: replies naming a file there get
       # it attached (ATTACH_ROOT in chat-bridge/bridge.py).
       - ~/workspace/agent-files:/home/abelardojara/workspace/agent-files:ro
 
@@ -1921,6 +1921,39 @@ services:
       - MINECRAFT_MCP_TOKEN=${MINECRAFT_MCP_TOKEN:-}
     command: ["--host", "viaproxy", "--port", "25568",
               "--username", "BotBuilder", "--mc-version", "26.1"]
+
+  minecraft-map-mcp:
+    # Pictures of the world from above, for the minecraft group: opens
+    # BlueMap (minecraft-java:8100) in a headless Chromium, saves what it
+    # drew under ~/workspace/agent-files and has office-mcp share it
+    # (minecraft-map-mcp/server.py). playwright-mcp cannot do this: it is
+    # kept off the home network.
+    build: ./minecraft-map-mcp
+    container_name: minecraft-map-mcp
+    restart: unless-stopped
+    # Reaps Chromium's processes.
+    init: true
+    # The host user, so the pictures are yours.
+    user: "501:501"
+    read_only: true
+    # Chromium's profile.
+    tmpfs:
+      - /tmp:size=1g,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    mem_limit: 4g
+    # Chromium draws on the CPU and would take every core.
+    cpus: 8
+    # Loopback only, as it asks for no login.
+    ports:
+      - "127.0.0.1:18117:8000"
+    environment:
+      - HOME=/tmp
+    volumes:
+      - ~/workspace/agent-files:/home/abelardojara/workspace/agent-files
 
   # ViaProxy: protocol translator for the ai-bots and minecraft-mcp (26.1
   # client -> 26.2 server), on the docker network, and for Geyser on

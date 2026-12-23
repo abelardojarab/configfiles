@@ -1,0 +1,154 @@
+"""MCP server that takes pictures of the Minecraft world from above.
+
+The bot of minecraft-mcp sees blocks, not pictures. BlueMap, a mod on the
+server, draws the world as a web page. This server opens that page in a
+browser without a screen and saves what it drew under _OUT_DIR. office-mcp then
+puts the file in Nextcloud, so this container holds no password.
+"""
+# The host's pylint predates Python 3.12, which the image runs.
+# pylint: disable=no-member,unsubscriptable-object
+
+import asyncio
+import base64
+import datetime
+import math
+from pathlib import Path
+from typing import Annotated
+from typing import Literal
+
+import mcp  # pylint: disable=import-error
+import pydantic  # pylint: disable=import-error
+from mcp.server.mcpserver import Image  # pylint: disable=import-error
+from mcp.server.mcpserver import MCPServer  # pylint: disable=import-error
+# A ToolError's message reaches the caller; any other exception shows
+# only "Error executing tool <name>".
+from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
+    ToolError)
+from mcp.types import ToolAnnotations  # pylint: disable=import-error
+from playwright import async_api  # pylint: disable=import-error
+
+_BLUEMAP = "http://minecraft-java:8100/"
+_OFFICE = "http://office-mcp:8000/mcp"
+_OUT_DIR = Path("/home/abelardojara/workspace/agent-files")
+_SIZE = {"width": 1920, "height": 1080}
+_GROUND = 68  # The height of the city's streets.
+# BlueMap's camera sees 75 degrees from top to bottom.
+_BLOCKS_PER_DISTANCE = 2 * math.tan(math.radians(75 / 2))
+# From distance 1000 (1535 blocks) BlueMap drops its detailed tiles, and
+# _IS_DRAWN would wait for them in vain.
+_MAX_BLOCKS = 1500
+# The end of BlueMap's address: rotation, angle, tilt, ortho and controls.
+_VIEWS = {"angled": "0:0.8:0:0:perspective", "top": "0:0:0:1:flat"}
+# There is no GPU here, so Chromium draws WebGL on the CPU.
+_CHROMIUM_ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+# For one picture, and again for its link. The browser holds the lock
+# meanwhile, so this keeps a stuck one from blocking the calls after it.
+_TIMEOUT_S = 60
+# These two scripts use fields of BlueMap's own, which an update may rename.
+# They stop then: the picture could be coarse or half drawn otherwise.
+#
+# Draw blocks, not the coarse map, this far from the middle: all of the
+# city. BlueMap's default is 100.
+_SHOW_DETAIL = """() => {
+  const viewer = window.bluemap?.mapViewer;
+  if (!viewer?.map?.hiresTileManager) return false;
+  if (!("loadedHiresViewDistance" in viewer.data))
+    throw new Error("this version of BlueMap needs a change in _SHOW_DETAIL");
+  viewer.data.loadedHiresViewDistance = 200;
+  viewer.updateLoadedMapArea();
+  return true;
+}"""
+# True once no part of the map has been loading for four checks in a row.
+_IS_DRAWN = """() => {
+  const map = window.bluemap.mapViewer.map;
+  const parts = [map.hiresTileManager, ...map.lowresTileManager];
+  if (!parts.every(part => "currentlyLoading" in part && "loadTimeout" in part))
+    throw new Error("this version of BlueMap needs a change in _IS_DRAWN");
+  const busy = parts.some(
+      part => part.currentlyLoading || part.loadTimeout || !part.tiles.size);
+  window.idleChecks = busy ? 0 : (window.idleChecks || 0) + 1;
+  return window.idleChecks >= 4;
+}"""
+# Only the canvas: buttons and the names and heads of players lie over it.
+_PICTURE = """() => window.bluemap.mapViewer.renderer.domElement
+    .toDataURL("image/jpeg", 0.85)"""
+# One browser at a time: each uses several cores and a gigabyte.
+_BROWSER_LOCK = asyncio.Lock()
+
+server = MCPServer("minecraft-map", instructions=(
+    "Takes pictures of the family Minecraft server from above, of the city "
+    "or of any coordinates. Always give the user the link it returns."))
+
+
+def _address(x, z, blocks, view):
+    """Return BlueMap's address for a view with its middle at x, z."""
+    distance = round(blocks / _BLOCKS_PER_DISTANCE)
+    return (f"{_BLUEMAP}#world:{x}:{_GROUND}:{z}:{distance}:"
+            f"{_VIEWS[view]}")
+
+
+async def _draw(address):
+    """Return a JPEG of the map at address; ToolError if it does not load."""
+    async with async_api.async_playwright() as playwright:
+        try:
+            async with asyncio.timeout(_TIMEOUT_S), \
+                    await playwright.chromium.launch(
+                        args=_CHROMIUM_ARGS) as browser:
+                page = await browser.new_page(viewport=_SIZE)
+                page.set_default_timeout(0)  # The limit above covers all.
+                await page.goto(address)
+                await page.wait_for_function(_SHOW_DETAIL)
+                await page.wait_for_function(_IS_DRAWN, polling=250)
+                data_url = await page.evaluate(_PICTURE)
+        except (async_api.Error, TimeoutError) as err:
+            raise ToolError(f"BlueMap did not draw the map: {err!r}") from err
+    return base64.b64decode(data_url.partition(",")[2])
+
+
+async def _share(path):
+    """Return office-mcp's link line for a file in _OUT_DIR.
+
+    Never raises: the picture is already saved, so the line says why there
+    is no link instead.
+    """
+    try:
+        async with asyncio.timeout(_TIMEOUT_S), \
+                mcp.Client(_OFFICE) as office:
+            result = await office.call_tool("share_file", {"path": str(path)})
+        text = result.content[0].text
+    except Exception as err:  # pylint: disable=broad-except
+        return f"Link: none (office-mcp failed: {err!r})"
+    return f"Link: none ({text})" if result.is_error else text
+
+
+@server.tool(annotations=ToolAnnotations(
+    readOnlyHint=False, destructiveHint=False, openWorldHint=False))
+async def take_map_picture(
+        x: int = -40, z: int = 92,
+        blocks: Annotated[int, pydantic.Field(ge=30, le=_MAX_BLOCKS)] = 300,
+        view: Literal["angled", "top"] = "angled") -> list:
+    """Take a picture of the Minecraft world from above, by daylight.
+
+    Without arguments it shows the whole city, Wolf Ridge. x and z are the
+    middle of the picture and blocks is how much of the world it spans from
+    top to bottom: about 60 for one building. "angled" looks north and
+    down, like a drone; "top" looks straight down, with north up.
+
+    It shows the overworld's surface as BlueMap last drew it; black parts
+    are not drawn yet or did not load. Players are left out. It takes about
+    20 seconds.
+
+    Returns the saved path, a link for the user or the reason there is
+    none, and the picture. Fails if BlueMap does not draw the map.
+    """
+    async with _BROWSER_LOCK:
+        picture = await _draw(_address(x, z, blocks, view))
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        path = _OUT_DIR / f"{stamp}-minecraft-map.jpg"
+        path.write_bytes(picture)
+    return [f"Saved: {path}\n{await _share(path)}",
+            Image(data=picture, format="jpeg")]
+
+
+if __name__ == "__main__":
+    server.run("streamable-http", host="0.0.0.0", port=8000)
