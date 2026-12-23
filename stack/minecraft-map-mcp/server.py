@@ -1,9 +1,13 @@
-"""MCP server that takes pictures of the Minecraft world from above.
+"""MCP server for pictures and 3D models of the Minecraft world.
 
 The bot of minecraft-mcp sees blocks, not pictures. BlueMap, a mod on the
 server, draws the world as a web page. This server opens that page in a
 browser without a screen and saves what it drew under _OUT_DIR. office-mcp then
 puts the file in Nextcloud, so this container holds no password.
+
+For a model it reads the blocks from the world save (world.py), makes a
+solid of them (model.py) and has print-mcp draw it and put it in Nextcloud.
+places.py finds a building by the name the town's NPCs know it by.
 """
 # The host's pylint predates Python 3.12, which the image runs.
 # pylint: disable=no-member,unsubscriptable-object
@@ -27,9 +31,24 @@ from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
 from mcp.types import ToolAnnotations  # pylint: disable=import-error
 from playwright import async_api  # pylint: disable=import-error
 
+import model
+import places
+import world
+
 _BLUEMAP = "http://minecraft-java:8100/"
 _OFFICE = "http://office-mcp:8000/mcp"
 _OUT_DIR = Path("/home/abelardojara/workspace/agent-files")
+_PRINT = "http://print-mcp:8000/mcp"
+_MODELS = Path("/home/abelardojara/workspace/3d-print/models")
+_REGIONS = Path("/region")
+_BOTS = Path("/ai-bots")
+_MAX_SIDE = 256  # Blocks: about 650,000 triangles for the city.
+_SIDE = 48  # For a point with nothing to tell its size.
+_REACH = 64  # How far around a point to look for its building's walls.
+_MARGIN = 3  # Blocks of ground to show around a building.
+_PREVIEW_S = 120  # For print-mcp to draw a model and upload it.
+# Two lines of the printer's 0.4 mm nozzle. A thinner wall prints badly.
+_THINNEST_MM = 0.8
 _SIZE = {"width": 1920, "height": 1080}
 _GROUND = 68  # The height of the city's streets.
 # BlueMap's camera sees 75 degrees from top to bottom.
@@ -77,7 +96,9 @@ _BROWSER_LOCK = asyncio.Lock()
 
 server = MCPServer("minecraft-map", instructions=(
     "Takes pictures of the family Minecraft server from above, of the city "
-    "or of any coordinates. Always give the user the link it returns."))
+    "or of any coordinates, and exports a building, by name, or an area as "
+    "a 3D model to view or print. Always give the user the links it returns. "
+    "The print server slices and prints a model."))
 
 
 def _address(x, z, blocks, view):
@@ -148,6 +169,129 @@ async def take_map_picture(
         path.write_bytes(picture)
     return [f"Saved: {path}\n{await _share(path)}",
             Image(data=picture, format="jpeg")]
+
+
+def _area_of(place):
+    """Return a places.Place's area as (west, north, width, depth)."""
+    if place.is_building:
+        west, north = place.x - _REACH, place.z - _REACH
+        side = 2 * _REACH + 1
+        found = model.outline(
+            world.read(_REGIONS, west, north, side, side), _REACH, _REACH,
+            place.y - 1 - world.BOTTOM)
+        if found:
+            return (west + found[0] - _MARGIN, north + found[1] - _MARGIN,
+                    found[2] + 2 * _MARGIN, found[3] + 2 * _MARGIN)
+    return place.area or (place.x - _SIDE // 2, place.z - _SIDE // 2,
+                          _SIDE, _SIDE)
+
+
+def _export(area, size_mm, bottom_y, stem):
+    """Write a model of an area to _MODELS; return its path and a summary.
+
+    Raises ToolError if the area is too big, and what world.read does.
+    """
+    west, north, width, depth = area
+    if max(width, depth) > _MAX_SIDE:
+        raise ToolError(f"that place is {width} by {depth} blocks, over "
+                        f"{_MAX_SIDE}: give x, z, width and depth")
+    kinds = world.read(_REGIONS, west, north, width, depth)
+    bottom = (model.ground(kinds) if bottom_y is None
+              else bottom_y - world.BOTTOM)
+    solid = model.solidify(kinds, bottom)
+    scale = size_mm / max(solid.shape)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
+    path = _MODELS / f"{stem}-{stamp}.stl"
+    model.write_stl(solid, scale, path)
+    lines = [f"Model: {path}",
+             f"Area: x {west} to {west + width - 1}, z {north} to "
+             f"{north + depth - 1}, from y {bottom + world.BOTTOM} up",
+             f"Scale: {scale:.2f} mm per block"]
+    if round(scale, 6) < _THINNEST_MM:
+        lines.append(f"Walls one block thick are under {_THINNEST_MM} mm and "
+                     "may not print: use a larger size_mm or a smaller area")
+    return path, "\n".join(lines)
+
+
+async def _preview(path):
+    """Return print-mcp's text, with links, and picture of a model.
+
+    Never raises: the model is already saved, so a line says why there is
+    no preview instead.
+    """
+    try:
+        async with asyncio.timeout(_PREVIEW_S), mcp.Client(_PRINT) as printer:
+            result = await printer.call_tool("preview_model",
+                                             {"path": str(path)})
+        if result.is_error:
+            return [f"Preview: none ({result.content[0].text})"]
+        return result.content
+    except Exception as err:  # pylint: disable=broad-except
+        return [f"Preview: none (print-mcp failed: {err!r})"]
+
+
+@server.tool(annotations=ToolAnnotations(
+    readOnlyHint=False, destructiveHint=False, openWorldHint=False))
+async def export_model(
+        place: str = "", x: int | None = None, z: int | None = None,
+        width: Annotated[int | None, pydantic.Field(
+            ge=1, le=_MAX_SIDE)] = None,
+        depth: Annotated[int | None, pydantic.Field(
+            ge=1, le=_MAX_SIDE)] = None,
+        size_mm: Annotated[float, pydantic.Field(ge=10, le=300)] = 120,
+        bottom_y: Annotated[int | None, pydantic.Field(
+            ge=world.BOTTOM, lt=world.BOTTOM + world.HEIGHT)] = None) -> list:
+    """Export a building or area of the Minecraft world as a 3D model.
+
+    Give the name of a place, as find_places lists them, or x and z, the
+    middle of the area. width is its blocks from west to east and depth from
+    north to south. Without them a named building's outline is found from
+    its walls, else a place gets its known area, and any other point 48 by
+    48. Neighbours that touch come out together: if the picture shows too
+    much or too little, call again with x, z, width and depth, starting from
+    the area in the reply.
+
+    size_mm is the model's longest side. The model starts at the area's
+    lowest ground, or at height bottom_y, on a plate two blocks thick.
+
+    Every block becomes a full cube, also stairs, slabs and fences. Torches,
+    signs, plants, rails and the like are left out, closed rooms are filled
+    and whatever hangs free is dropped, so that it can be printed. It shows
+    the overworld as last saved, up to five minutes ago.
+
+    Returns the STL file, for the print server's slice_model, with its area
+    and scale, a picture, and links for the user to the picture and to the
+    model in a 3D viewer. Printing is a separate step.
+    """
+    if (x is None) != (z is None) or bool(place) == (x is not None):
+        raise ToolError("give either a place or both x and z")
+    try:
+        stem = "minecraft"
+        if place:
+            name, found = await asyncio.to_thread(places.find, _BOTS, place)
+            stem = f"{stem}-{name.replace(' ', '-')}"
+            x, z = found.x, found.z
+        if place and width is None and depth is None:
+            area = await asyncio.to_thread(_area_of, found)
+        else:
+            width, depth = width or _SIDE, depth or _SIDE
+            area = (x - width // 2, z - depth // 2, width, depth)
+        path, summary = await asyncio.to_thread(
+            _export, area, size_mm, bottom_y, stem)
+    except (places.PlaceError, world.WorldError) as err:
+        raise ToolError(str(err)) from err
+    return [summary, *await _preview(path)]
+
+
+@server.tool(annotations=ToolAnnotations(
+    readOnlyHint=True, openWorldHint=False))
+def find_places(query: str = "") -> str:
+    """List named places in the Minecraft world, with their coordinates.
+
+    query keeps those whose name or other names hold all of its words. With
+    one, places known only from the text of a sign are listed too.
+    """
+    return places.listing(_BOTS, query)
 
 
 if __name__ == "__main__":

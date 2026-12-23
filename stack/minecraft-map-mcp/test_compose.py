@@ -24,10 +24,15 @@ class ComposeTest(unittest.TestCase):
         for port in self.service["ports"]:
             self.assertRegex(port, r"^127\.0\.0\.1:")
 
-    def test_sees_only_the_folder_for_pictures(self):
+    def test_sees_only_its_own_folders_the_blocks_and_the_bots_folder(self):
         self.assertEqual(self.service["volumes"], [
             "~/workspace/agent-files:"
-            "/home/abelardojara/workspace/agent-files"])
+            "/home/abelardojara/workspace/agent-files",
+            "~/workspace/3d-print/models:"
+            "/home/abelardojara/workspace/3d-print/models",
+            "~/containers/minecraft-java/world/dimensions/minecraft/"
+            "overworld/region:/region:ro",
+            "~/containers/ai-bots:/ai-bots:ro"])
 
 
 if __name__ == "__main__":

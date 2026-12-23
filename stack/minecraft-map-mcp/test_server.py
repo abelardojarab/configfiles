@@ -1,8 +1,8 @@
-"""Tests for server.py: a real browser, a stand-in for BlueMap's page.
+"""Tests for server.py: a real browser, stand-ins for BlueMap and others.
 
 Run inside the image, which has its dependencies (from stack/):
   docker run --rm --init -e HOME=/tmp -v "$PWD/minecraft-map-mcp:/app:ro" \
-      -w /app stack-minecraft-map-mcp python -m unittest test_server
+      -w /app stack-minecraft-map-mcp python -m unittest
 """
 # The host's pylint does not see that a decorator uses the function.
 # pylint: disable=unused-variable
@@ -23,11 +23,15 @@ from pathlib import Path
 from unittest import mock
 
 import mcp  # pylint: disable=import-error
+import numpy
+from mcp.server.mcpserver import Image  # pylint: disable=import-error
 from mcp.server.mcpserver import MCPServer  # pylint: disable=import-error
 from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
     ToolError)
 
+import places
 import server
+import world
 
 # What server.py uses of BlueMap 5.30, by the same names. The part of the
 # map that ?part= names is busy, as ?sign= says, on the first check and,
@@ -248,6 +252,185 @@ class ToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([reply.is_error for reply in replies],
                          [False, False])
         self.assertEqual(len(list(self.out.iterdir())), 2)
+
+
+class ExportTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.models = Path(folder.name)
+        printer = MCPServer("print")
+
+        @printer.tool()
+        def preview_model(path: str) -> list:
+            size = Path(path).stat().st_size
+            return [f"3D view of {size} bytes",
+                    Image(data=b"png", format="png")]
+
+        self.areas = []
+        self.place = None
+        for owner, name, value in (
+                (server, "_MODELS", self.models), (server, "_PRINT", printer),
+                (world, "read", self._read), (places, "find", self._find)):
+            patch = mock.patch.object(owner, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def _read(self, folder, *area):
+        """Stand in for world.read: ground at y 60 with a tower to y 69."""
+        self.areas.append((folder, *area))
+        kinds = numpy.zeros((*area[2:], world.HEIGHT), numpy.uint8)
+        kinds[:, :, :60 - world.BOTTOM + 1] = 1
+        kinds[4:7, 4:7, :69 - world.BOTTOM + 1] = 1
+        return kinds
+
+    def _find(self, folder, query):
+        """Stand in for places.find."""
+        self.assertEqual(folder, Path("/ai-bots"))
+        if query == "nowhere":
+            raise places.PlaceError("no place is called 'nowhere'")
+        return "old barn", self.place
+
+    async def _call(self, **arguments):
+        async with mcp.Client(server.server) as client:
+            return await client.call_tool("export_model", arguments)
+
+    async def test_saves_the_model_and_returns_its_preview(self):
+        reply = await self._call(x=100, z=-50, width=10, depth=20, size_mm=40)
+        self.assertFalse(reply.is_error)
+        self.assertEqual(self.areas, [(Path("/region"), 95, -60, 10, 20)])
+        path, = self.models.iterdir()
+        summary, preview, picture = reply.content
+        self.assertEqual(summary.text, "\n".join([
+            f"Model: {path}", "Area: x 95 to 104, z -60 to -41, from y 60 up",
+            "Scale: 2.00 mm per block"]))
+        self.assertEqual(preview.text,
+                         f"3D view of {path.stat().st_size} bytes")
+        self.assertEqual(base64.b64decode(picture.data), b"png")
+
+    async def test_finds_the_area_of_a_named_place(self):
+        # _read builds its tower, 3 blocks wide, at 4 to 6 of what it is
+        # asked for. That is too thin for a building, and at 64 it is one.
+        tower = numpy.s_[60:70, 62:68, :69 - world.BOTTOM + 1]
+        known = (7, 8, 30, 20)
+        for place, built, area in (
+                (places.Place(100, 61, -50), True, (93, -55, 16, 12)),
+                (places.Place(100, 61, -50, known), True, (93, -55, 16, 12)),
+                (places.Place(100, 61, -50, known), False, known),
+                (places.Place(100, 61, -50, known, False), True, known),
+                (places.Place(100, 61, -50), False, (76, -74, 48, 48))):
+            def read(folder, *asked, built=built):
+                kinds = self._read(folder, *asked)
+                if built and asked[2:] == (129, 129):
+                    kinds[tower] = 1
+                return kinds
+
+            self.place = place
+            with self.subTest(place=place, built=built), \
+                    mock.patch.object(world, "read", read):
+                reply = await self._call(place="barn")
+                self.assertFalse(reply.is_error)
+                self.assertEqual(self.areas[-1][1:], area)
+                self.assertRegex(reply.content[0].text,
+                                 r"Model: .*/minecraft-old-barn-\d{8}-")
+
+    async def test_refuses_a_place_over_the_limit(self):
+        for side, refused in ((256, False), (257, True)):
+            for area in ((0, 0, side, 20), (0, 0, 20, side)):
+                self.place = places.Place(0, 61, 0, area, False)
+                with self.subTest(area=area):
+                    reply = await self._call(place="barn")
+                    self.assertEqual(reply.is_error, refused)
+
+    async def test_takes_the_asked_size_around_a_named_place(self):
+        self.place = places.Place(100, 61, -50, (7, 8, 30, 20))
+        for size, area in (({"width": 10}, (95, -74, 10, 48)),
+                           ({"depth": 10}, (76, -55, 48, 10))):
+            with self.subTest(size=size):
+                await self._call(place="barn", **size)
+                self.assertEqual([asked[1:] for asked in self.areas], [area])
+                self.areas.clear()
+
+    async def test_needs_a_known_place_or_a_whole_point(self):
+        for arguments, reason in (
+                ({}, "either a place"), ({"x": 1}, "either a place"),
+                ({"z": 1}, "either a place"),
+                ({"place": "barn", "x": 1, "z": 1}, "either a place"),
+                ({"place": "barn", "x": 1}, "either a place"),
+                ({"place": "nowhere"}, "no place is called")):
+            with self.subTest(arguments=arguments):
+                reply = await self._call(**arguments)
+                self.assertTrue(reply.is_error)
+                self.assertIn(reason, reply.content[0].text)
+
+    async def test_lists_places(self):
+        with mock.patch.object(places, "listing",
+                               lambda *asked: f"{asked}"):
+            async with mcp.Client(server.server) as client:
+                reply = await client.call_tool("find_places",
+                                               {"query": "barn"})
+        self.assertEqual(reply.content[0].text,
+                         f"{(Path('/ai-bots'), 'barn')}")
+
+    async def test_starts_at_the_asked_height(self):
+        reply = await self._call(x=0, z=0, bottom_y=65)
+        self.assertIn("from y 65 up", reply.content[0].text)
+        # The plate, then y 66 to 69 of the tower: 6 layers of 48 x 48.
+        path, = self.models.iterdir()
+        corners = numpy.frombuffer(path.read_bytes()[84:], numpy.uint8)
+        corners = numpy.frombuffer(
+            corners.reshape(-1, 50)[:, 12:48].tobytes(), "<f4")
+        self.assertEqual(corners.reshape(-1, 3).max(axis=0).tolist(),
+                         [120, 120, 15])
+
+    async def test_warns_when_a_wall_would_be_too_thin_to_print(self):
+        # 38.4 / 48 is a little under 0.8 in floating point.
+        for size, width, warned in ((79, 100, True), (80, 100, False),
+                                    (38.4, 48, False)):
+            with self.subTest(size=size):
+                reply = await self._call(x=0, z=0, width=width, size_mm=size)
+                self.assertEqual("may not print" in reply.content[0].text,
+                                 warned)
+
+    async def test_keeps_the_model_when_there_is_no_preview(self):
+        refusing, hanging = MCPServer("print"), MCPServer("print")
+
+        @refusing.tool(name="preview_model")
+        def refuse(path: str) -> list:
+            raise ToolError(f"no such file: {path}")
+
+        @hanging.tool(name="preview_model")
+        async def hang(path: str) -> list:
+            await asyncio.sleep(30)
+            return [path]
+
+        for printer, reason in (("http://127.0.0.1:1/mcp", "print-mcp failed"),
+                                (refusing, "no such file"),
+                                (hanging, "Timeout")):
+            with self.subTest(reason=reason), \
+                    mock.patch.object(server, "_PRINT", printer), \
+                    mock.patch.object(server, "_PREVIEW_S", 1):
+                reply = await self._call(x=0, z=0)
+                self.assertFalse(reply.is_error)
+                self.assertRegex(reply.content[1].text,
+                                 rf"^Preview: none \(.*{reason}")
+        self.assertEqual(len(list(self.models.iterdir())), 3)
+
+    async def test_says_why_the_world_cannot_be_read(self):
+        with mock.patch.object(world, "read", side_effect=world.WorldError(
+                "nobody has explored 0, 0 yet")):
+            reply = await self._call(x=0, z=0)
+        self.assertTrue(reply.is_error)
+        self.assertIn("nobody has explored", reply.content[0].text)
+
+    async def test_refuses_an_area_or_size_out_of_range(self):
+        for name, low, high in (("width", 1, 256), ("depth", 1, 256),
+                                ("size_mm", 10, 300), ("bottom_y", -64, 319)):
+            for value, refused in ((low - 1, True), (low, False),
+                                   (high, False), (high + 1, True)):
+                with self.subTest(name=name, value=value):
+                    reply = await self._call(x=0, z=0, **{name: value})
+                    self.assertEqual(reply.is_error, refused)
 
 
 if __name__ == "__main__":

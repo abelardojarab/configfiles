@@ -1959,13 +1959,14 @@ services:
     # BlueMap (minecraft-java:8100) in a headless Chromium, saves what it
     # drew under ~/workspace/agent-files and has office-mcp share it
     # (minecraft-map-mcp/server.py). playwright-mcp cannot do this: it is
-    # kept off the home network.
+    # kept off the home network. Also exports an area as a 3D model, from
+    # the world save, which print-mcp draws and shares.
     build: ./minecraft-map-mcp
     container_name: minecraft-map-mcp
     restart: unless-stopped
     # Reaps Chromium's processes.
     init: true
-    # The host user, so the pictures are yours.
+    # The host user, so the pictures and models are yours.
     user: "501:501"
     read_only: true
     # Chromium's profile.
@@ -1984,8 +1985,17 @@ services:
       - "127.0.0.1:18117:8000"
     environment:
       - HOME=/tmp
+      # NumPy would start a thread for each core, against pids_limit.
+      - OPENBLAS_NUM_THREADS=1
     volumes:
       - ~/workspace/agent-files:/home/abelardojara/workspace/agent-files
+      - ~/workspace/3d-print/models:/home/abelardojara/workspace/3d-print/models
+      # The blocks of the overworld; nothing about players.
+      - ~/containers/minecraft-java/world/dimensions/minecraft/overworld/region:/region:ro
+      # For the names of places, but it shows all of the bots' folder, their
+      # chat log included. They replace the files when they save, so a mount
+      # of one file would keep showing the old one.
+      - ~/containers/ai-bots:/ai-bots:ro
 
   # ViaProxy: protocol translator for the ai-bots and minecraft-mcp (26.1
   # client -> 26.2 server), on the docker network, and for Geyser on

@@ -205,6 +205,7 @@ servers:
   minecraft-map:
     # A picture takes about 20 seconds, and calls wait for one another. This
     # covers a call that gives up after 60 seconds ahead of a slow one.
+    # A model waits up to 120 seconds for its preview, after the export.
     url: {host: "http://127.0.0.1:18117/mcp",
           stack: "http://minecraft-map-mcp:8000/mcp"}
     timeout: 180
