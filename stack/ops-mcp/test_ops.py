@@ -199,9 +199,7 @@ class ComposeTest(unittest.TestCase):
     def test_gitlab_takes_the_clients_token_and_fixes_its_tools(self):
         lines = _service("gitlab-mcp")
         self.assertIn("- REMOTE_AUTHORIZATION=true", lines)
-        toolsets = next(line for line in lines
-                        if "GITLAB_TOOLSETS=" in line)
-        self.assertNotRegex(toolsets, r"[=,](api|all)\b")
+        self.assertIn("- GITLAB_TOOLSETS=core", lines)
         self.assertIn("- GITLAB_DENIED_TOOLS_REGEX=^discover_tools$$", lines)
 
     def test_nextcloud_cannot_delete_or_share(self):

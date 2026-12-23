@@ -876,10 +876,18 @@ services:
       - STREAMABLE_HTTP=true
       - REMOTE_AUTHORIZATION=true
       - GITLAB_API_URL=https://jaraberrocal.readmyblog.org/gitlab/api/v4
-      # Not "api": its one tool calls any endpoint, past the other
-      # tools' checks.
-      - "GITLAB_TOOLSETS=core,repositories,branches,\
-        merge_requests,issues,pipelines"
+      # Few tools, as many clients load every definition up front: core with
+      # the repositories, branches, merge_requests, issues and pipelines
+      # toolsets is 162 tools, about 43k tokens; this is 53, about 16k.
+      # GITLAB_TOOLS adds single tools to the toolset, for branches,
+      # pushes, comments, merging and pipelines. Never the "api" toolset:
+      # its one tool calls any endpoint, past the other tools' checks.
+      - GITLAB_TOOLSETS=core
+      - "GITLAB_TOOLS=create_branch,create_or_update_file,push_files,\
+        create_merge_request_note,merge_merge_request,\
+        list_merge_request_pipelines,list_pipelines,get_pipeline,\
+        list_pipeline_jobs,get_pipeline_job_output,create_pipeline,\
+        retry_pipeline,retry_pipeline_job,cancel_pipeline"
       # It would add more toolsets to a running session, past the list
       # agent_mcp_tools.py defers.
       - GITLAB_DENIED_TOOLS_REGEX=^discover_tools$$

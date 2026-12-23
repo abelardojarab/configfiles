@@ -33,7 +33,7 @@ agent this script:
 6. marks every tool of the servers in DEFER as deferred: the agent
    gets one tool-search tool and loads them on demand. Home Assistant
    (67 tools), the ops servers (over 140) and those in DEV (gitlab
-   alone has 162) would otherwise push an agent past the 128 tools
+   alone has 53) would otherwise push an agent past the 128 tools
    OpenAI-style APIs accept in one request.
    Deferral is stored per tool name: re-run after a deferred server
    gains tools, or the new ones load up front.
