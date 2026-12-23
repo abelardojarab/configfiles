@@ -12,6 +12,7 @@ URL = "http://mcp.test/mcp"
 ORCHESTRATOR = "agent_dHBQk5IXAyMXvWUj3rtqz"
 IMPLEMENTER = "agent_0xxxow83sEf38S-oaweGj"
 READ_ONLY_FS = [PIN + "filesystem", "read_text_file_mcp_filesystem"]
+_MAIL = [PIN + "mail", ALL + "mail"]
 
 
 class PlanTest(unittest.TestCase):
@@ -69,6 +70,19 @@ class PlanTest(unittest.TestCase):
                 self.assertEqual([tool for tool in tools if tool.endswith(
                     ("_jupyter", "_tmux"))], expected)
                 self.assertEqual(kept, expected_options)
+
+    def test_only_orchestrators_get_mail(self):
+        for agent_id, expected in ((ORCHESTRATOR, _MAIL), (IMPLEMENTER, []),
+                                   ("x", [])):
+            tools, _ = plan({"id": agent_id, "tools": READ_ONLY_FS}, {})
+            with self.subTest(agent_id=agent_id):
+                self.assertEqual([tool for tool in tools
+                                  if tool.endswith("_mail")], expected)
+
+    def test_keeps_an_orchestrators_mail_selection(self):
+        selection = [PIN + "mail", "draft_mail_mcp_mail"]
+        tools, _ = plan({"id": ORCHESTRATOR, "tools": selection}, {})
+        self.assertEqual(tools, selection)
 
     def test_implementer_gets_full_filesystem(self):
         tools, _ = plan({"id": IMPLEMENTER, "tools": READ_ONLY_FS}, {})

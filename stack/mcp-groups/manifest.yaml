@@ -10,6 +10,7 @@
 # code-server's orchestrators do not load terminal either: they and their
 # implementers have tmux in their container. Those implementers still run
 # code on the host through jupyter, which the container lacks.
+# LibreChat's orchestrators also have mail, as they are out of subagents.
 
 groups:
   web-info: [fetch, search, brave-search, context7, firecrawl, stocks,

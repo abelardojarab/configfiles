@@ -26,7 +26,10 @@ agent this script:
 4. gives the servers in HOST_CODE, which run code on the host, to the
    implementers and takes them from the orchestrators, which plan and
    hand that work over;
-5. marks every tool of the servers in DEFER as deferred: the agent
+5. gives the orchestrators the mail server, unless some of its tools
+   are selected already. The Mail agent is not one of their subagents:
+   LibreChat allows 10, and 3D Print has that place;
+6. marks every tool of the servers in DEFER as deferred: the agent
    gets one tool-search tool and loads them on demand. Home Assistant
    (67 tools), the ops servers (over 140) and those in DEV (gitlab
    alone has 162) would otherwise push an agent past the 128 tools
@@ -128,6 +131,9 @@ def plan(agent, deferred):
     if agent_id in IMPLEMENTERS:
         for server in ("filesystem",) + HOST_CODE:
             add(server)
+    if agent_id in ORCHESTRATORS:
+        if not has_tools(tools, "mail"):
+            add("mail")
     if agent_id in ORCHESTRATORS or agent_id in IMPLEMENTERS:
         dropped = DELEGATED
         if agent_id in ORCHESTRATORS:
