@@ -317,8 +317,8 @@ services:
     extra_hosts:
       - "jaraberrocal.readmyblog.org:host-gateway"
       # The MCP servers that listen on the Docker bridge (slurm-mcp,
-      # read-only; ops-mcp, read-only but Zabbix; and jupyter-mcp,
-      # which is not) are reached by this name.
+      # read-only; ops-mcp, read-only but Zabbix; and jupyter-mcp and
+      # tmux-mcp, which run code on the host) are reached by this name.
       - "host.docker.internal:host-gateway"
     environment:
       - HOST=0.0.0.0
@@ -366,6 +366,8 @@ services:
       - MAIL_MCP_TOKEN=${MAIL_MCP_TOKEN:-}
       # Bearer token for code-mcp on the host (librechat.yaml's code).
       - CODE_MCP_TOKEN=${CODE_MCP_TOKEN:-}
+      # Bearer token for tmux-mcp on the host (librechat.yaml's tmux).
+      - TMUX_MCP_TOKEN=${TMUX_MCP_TOKEN:-}
       # Bearer token for minecraft-mcp (librechat.yaml's minecraft).
       - MINECRAFT_MCP_TOKEN=${MINECRAFT_MCP_TOKEN:-}
       # Authorization header for nextcloud-mcp (librechat.yaml's nextcloud).
