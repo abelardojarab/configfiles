@@ -1745,6 +1745,9 @@ services:
     ports:
       - "25565:25565"
       # 19132/udp moved to geyser-standalone below -- can't both bind it.
+      # BlueMap's web map. It shows where players are and has no login, so
+      # keep it on the home network.
+      - "8100:8100"
     environment:
       - EULA=TRUE
       - TYPE=FABRIC
@@ -1822,7 +1825,11 @@ services:
       # structory, tidal-towns (floating ocean village). Spacing of vanilla sets (villages 34->22 chunks, outposts,
       # monuments, trial chambers, mineshafts...) and Terralith's fortified villages is tightened by the
       # world/datapacks/wolfridge-structures datapack. Only affects chunks generated from now on.
-      - MODRINTH_PROJECTS=fabric-api,lithium,ferrite-core,krypton,audaki-cart-engine,move-minecarts,collective,villager-names-serilum,dungeons-and-taverns,chunky,terralith,incendium:alpha,nullscape,lithostitched,towns-and-towers,cristel-lib,cloth-config,moogs-voyager-structures,moogs-structure-lib,explorify,structory,tidal-towns
+      # 2026-12-22: bluemap, a 3D map in the browser on port 8100. It runs on
+      # the server only and adds no blocks. It draws nothing until
+      # accept-download is true in core.conf, in
+      # ~/containers/minecraft-java/config/bluemap; then run bluemap reload.
+      - MODRINTH_PROJECTS=fabric-api,lithium,ferrite-core,krypton,audaki-cart-engine,move-minecarts,collective,villager-names-serilum,dungeons-and-taverns,chunky,terralith,incendium:alpha,nullscape,lithostitched,towns-and-towers,cristel-lib,cloth-config,moogs-voyager-structures,moogs-structure-lib,explorify,structory,tidal-towns,bluemap
       # Optional Classic Faithful 32x Jappa (2026r20, 26.2) texture pack offered to Java players from the Modrinth
       # CDN -- chosen over Faithful 64x, which looked too smooth/"plastic"; Jappa keeps the vanilla painted style.
       # Bedrock players get the matching Classic Faithful 32x Jappa Bedrock pack (packaged from the official
