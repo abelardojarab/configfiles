@@ -15,8 +15,9 @@ RUN echo "abelardojara:x:501:501::/tmp:/bin/sh" >> /etc/passwd
 # shell_exec fails with "No quote function is defined". git lets shell_exec
 # read the history of the repositories under the workspace mount. The rest
 # are tools agents reach for in shell commands. ssh is left out on purpose:
-# every agent with shell_exec could use it.
-RUN apk add --no-cache bash git curl jq make ripgrep
+# every agent with shell_exec could use it. tmux keeps a server or a long
+# job running in this container after the shell_exec call that started it.
+RUN apk add --no-cache bash git curl jq make ripgrep tmux
 # Patch updateMCPServerTools to return tools instead of null when cache fencing fails for MCP servers
 RUN sed -i '/async function updateMCPServerTools/,/async function mergeAppTools/ s/return null;/return serverTools;/g' /app/node_modules/@librechat/api/dist/index.cjs
 USER 501
