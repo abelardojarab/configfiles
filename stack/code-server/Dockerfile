@@ -549,6 +549,11 @@ RUN for command in sinfo squeue sbatch srun salloc scancel sacct \
       ln -s slurm-via-host "/usr/local/bin/$command"; \
     done
 
+# The base image gives the editor's user, abc, /bin/false as login shell.
+# tmux runs its commands in that when SHELL is not set, so every session
+# ended at once.
+RUN usermod -s /bin/bash abc
+
 # Links the host's dotfiles into the editor's home at every start; see
 # the script.
 COPY --chmod=0755 home-links.sh /custom-cont-init.d/50-home-links.sh
