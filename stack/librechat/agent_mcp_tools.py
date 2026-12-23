@@ -25,7 +25,8 @@ agent this script:
    Repos & CI agents they list as subagents;
 4. gives the servers in HOST_CODE, which run code on the host, to the
    implementers and takes them from the orchestrators, which plan and
-   hand that work over;
+   hand that work over. The orchestrators lose shell too, which runs
+   commands in LibreChat's container;
 5. gives the orchestrators the mail server, unless some of its tools
    are selected already. The Mail agent is not one of their subagents:
    LibreChat allows 10, and 3D Print has that place;
@@ -137,7 +138,7 @@ def plan(agent, deferred):
     if agent_id in ORCHESTRATORS or agent_id in IMPLEMENTERS:
         dropped = DELEGATED
         if agent_id in ORCHESTRATORS:
-            dropped += HOST_CODE
+            dropped += HOST_CODE + ("shell",)
         tools = [tool for tool in tools
                  if tool.rsplit("_mcp_", 1)[-1] not in dropped]
         options = {key: value for key, value in options.items()

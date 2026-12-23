@@ -71,6 +71,15 @@ class PlanTest(unittest.TestCase):
                     ("_jupyter", "_tmux"))], expected)
                 self.assertEqual(kept, expected_options)
 
+    def test_only_orchestrators_lose_shell(self):
+        shell = [PIN + "shell", "shell_exec_mcp_shell"]
+        for agent_id, expected in ((ORCHESTRATOR, []), (IMPLEMENTER, shell),
+                                   ("x", shell)):
+            tools, _ = plan({"id": agent_id, "tools": shell}, {})
+            with self.subTest(agent_id=agent_id):
+                self.assertEqual([tool for tool in tools
+                                  if tool.endswith("_shell")], expected)
+
     def test_only_orchestrators_get_mail(self):
         for agent_id, expected in ((ORCHESTRATOR, _MAIL), (IMPLEMENTER, []),
                                    ("x", [])):
