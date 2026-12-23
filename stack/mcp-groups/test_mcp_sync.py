@@ -991,6 +991,15 @@ class ManifestTest(unittest.TestCase):
                 self.assertEqual(groups - set(clients[client]["groups"]),
                                  {"terminal"})
 
+    def test_code_servers_orchestrators_get_no_terminal_on_the_host(self):
+        with open(mcp_sync._MANIFEST) as source:
+            manifest = yaml.safe_load(source)
+        servers = mcp_sync._expected_servers(
+            manifest, manifest["clients"]["claude-code-server-orchestrators"])
+        self.assertTrue(servers)
+        self.assertNotIn("tmux", servers,
+                         "they have tmux in their own container")
+
 
 if __name__ == "__main__":
     unittest.main()

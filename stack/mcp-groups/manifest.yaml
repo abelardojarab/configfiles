@@ -3,9 +3,13 @@
 #
 # A role loads whole groups, never single servers. Orchestrators and light
 # wrappers load web-info, local and terminal, and reach other groups through
-# subagents or by naming them to ask-gemini. terminal is for their
-# implementers, which use the servers of the agent that starts them. Setups
+# subagents or by naming them to ask-gemini. terminal, and jupyter in local,
+# are for their implementers, which use the servers of the agent that starts
+# them: the orchestrators' own tool lists leave both out. Setups
 # that defer MCP tools load every group, but Hermes's not terminal.
+# code-server's orchestrators do not load terminal either: they and their
+# implementers have tmux in their container. Those implementers still run
+# code on the host through jupyter, which the container lacks.
 
 groups:
   web-info: [fetch, search, brave-search, context7, firecrawl, stocks,
@@ -343,5 +347,5 @@ clients:
       local-mcp-servers-orchestrator.json"
     format: claude
     network: stack
-    groups: [web-info, local, terminal]
+    groups: [web-info, local]
     secrets: inline

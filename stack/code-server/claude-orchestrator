@@ -6,7 +6,7 @@
 # hands implementation to its implementer subagent and the aider tools.
 #
 # Requests go to litellm-claude-proxy's Anthropic route on the stack's
-# network. --mcp-config loads the web-info, local and terminal groups from
+# network. --mcp-config loads the web-info and local groups from
 # ~/.claude/local-mcp-servers-orchestrator.json (written by
 # stack/mcp-groups/mcp_sync.py). --strict-mcp-config keeps the other
 # servers out; repos-ci, ops, mail, minecraft, nextcloud, browser and
@@ -17,7 +17,10 @@
 # Anthropic model, which this proxy does not serve. With
 # ~/.claude/orchestrator-permissions.json (Bash(*), Edit, Write allowed)
 # this runs any shell command and file edit unattended. The tools of an
-# MCP server that file does not name are refused.
+# MCP server that file does not name are refused. For a job that must
+# outlive a command there is tmux, in this container; tmux-mcp, which
+# opens terminals on the host, is left out on purpose. The implementers
+# still have jupyter, which runs code on the host.
 #
 # CLAUDE_CODE_MAX_CONTEXT_TOKENS: Claude Code does not know these model
 # names and would assume 200k; each value is the planner's real window.
