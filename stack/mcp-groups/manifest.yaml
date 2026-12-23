@@ -20,9 +20,11 @@ groups:
   nextcloud: [nextcloud]
   browser: [playwright]
   3d-print: [openscad, print]
-  # A shell on the host, for implementers and coding agents. Hermes and
-  # LibreChat are not offered it, as they implement nothing there. That is
-  # no barrier: both can run code on the host through jupyter.
+  # A shell on the host, for implementers and coding agents. Hermes is not
+  # offered it, as it implements nothing there. That is no barrier: it can
+  # run code on the host through jupyter. In LibreChat only the implementers
+  # get it, and its orchestrators do not get jupyter either
+  # (stack/librechat/agent_mcp_tools.py).
   terminal: [tmux]
 
 # Every server, as a new client entry gets it. An HTTP server has a `url`

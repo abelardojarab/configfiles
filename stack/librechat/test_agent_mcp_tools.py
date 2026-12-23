@@ -43,15 +43,32 @@ class PlanTest(unittest.TestCase):
         # subagents; the filesystem tools and other options stay.
         delegated = [ALL + server for server in (
             "homeassistant", "github", "grafana", "gitlab", "jenkins")]
-        for agent_id, extra in ((ORCHESTRATOR, []),
-                                (IMPLEMENTER, [ALL + "filesystem"])):
+        for agent_id in (ORCHESTRATOR, IMPLEMENTER):
             tools, options = plan({"id": agent_id,
                                    "tools": READ_ONLY_FS + delegated,
                                    "tool_options": {"q_mcp_grafana": {},
-                                                    "r_mcp_jupyter": {}}}, {})
+                                                    "r_mcp_office": {}}}, {})
             with self.subTest(agent_id=agent_id):
-                self.assertEqual(tools, READ_ONLY_FS + extra)
-                self.assertEqual(options, {"r_mcp_jupyter": {}})
+                self.assertEqual(tools[:2], READ_ONLY_FS)
+                self.assertFalse(set(delegated) & set(tools))
+                self.assertEqual(options, {"r_mcp_office": {}})
+
+    def test_only_implementers_run_code_on_the_host(self):
+        entries = [prefix + server for server in ("jupyter", "tmux")
+                   for prefix in (PIN, ALL)]
+        options = {"r_mcp_jupyter": {}, "r_mcp_tmux": {}}
+        deferred = {"r_mcp_jupyter": {"defer_loading": True},
+                    "r_mcp_tmux": {}}
+        for agent_id, before, expected, expected_options in (
+                (ORCHESTRATOR, entries, [], {}),
+                (IMPLEMENTER, [], entries, deferred)):
+            tools, kept = plan({"id": agent_id, "tool_options": options,
+                                "tools": READ_ONLY_FS + before},
+                               {"jupyter": ["r"]})
+            with self.subTest(agent_id=agent_id):
+                self.assertEqual([tool for tool in tools if tool.endswith(
+                    ("_jupyter", "_tmux"))], expected)
+                self.assertEqual(kept, expected_options)
 
     def test_implementer_gets_full_filesystem(self):
         tools, _ = plan({"id": IMPLEMENTER, "tools": READ_ONLY_FS}, {})
