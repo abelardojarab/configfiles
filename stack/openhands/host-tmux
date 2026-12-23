@@ -1,0 +1,11 @@
+#!/bin/sh
+# tmux on the host's own server, the user's sessions: host-tmux ls,
+# host-tmux capture-pane -p -t NAME, host-tmux send-keys -t NAME ...
+# The socket's folder is mounted by docker-compose.yml. sudo, as that
+# server takes only its user and root. The image's own tmux is too old
+# for it, so the Dockerfile adds Alpine's, run by its own loader.
+# -N: with no server there, fail instead of starting one in this container,
+# as root, on the user's socket.
+dir=/opt/host-tmux
+exec sudo "$dir/ld-musl-x86_64.so.1" --library-path "$dir" "$dir/tmux" \
+  -N -S /tmp/host-tmux/default "$@"

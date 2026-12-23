@@ -18,6 +18,8 @@ RUN echo "abelardojara:x:501:501::/tmp:/bin/sh" >> /etc/passwd
 # every agent with shell_exec could use it. tmux keeps a server or a long
 # job running in this container after the shell_exec call that started it.
 RUN apk add --no-cache bash git curl jq make ripgrep tmux
+# tmux on the host's server, which docker-compose.yml mounts.
+COPY --chmod=0755 host-tmux /usr/local/bin/
 # Patch updateMCPServerTools to return tools instead of null when cache fencing fails for MCP servers
 RUN sed -i '/async function updateMCPServerTools/,/async function mergeAppTools/ s/return null;/return serverTools;/g' /app/node_modules/@librechat/api/dist/index.cjs
 USER 501

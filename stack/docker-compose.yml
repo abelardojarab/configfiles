@@ -58,6 +58,18 @@ services:
         target: /ssh-agent.sock
         bind:
           create_host_path: false
+      # The user's own tmux on the host: agents can read and type in every
+      # terminal of it. Accepted tradeoff per user request. tmux takes only
+      # its own user and root, and the image's is too old for it, so here it is
+      # `host-tmux` (openhands/host-tmux). Not at the same path, which is
+      # the default one of a tmux run as uid 501. Long form, as a folder made by
+      # Docker would be root's and stop tmux on the host;
+      # systemd/tmux-socket.tmpfiles.conf makes it at boot.
+      - type: bind
+        source: /tmp/tmux-501
+        target: /tmp/host-tmux
+        bind:
+          create_host_path: false
       - ~/.ssh/known_hosts:/home/openhands/.ssh/known_hosts:ro
       - ~/.ssh/config:/home/openhands/.ssh/config:ro
       # Package caches of the npx and uvx MCP servers. Without them the
@@ -426,6 +438,16 @@ services:
       # same in-container path as OpenHands' workspace mount so paths shown
       # in tool output are consistent between the two apps.
       - ~/workspace:/home/abelardojara/workspace
+      # The user's own tmux on the host, as for openhands: with `host-tmux`
+      # (librechat/host-tmux) an agent with shell_exec can run commands on
+      # the host. Accepted tradeoff per user request. At the same path,
+      # plain `tmux` here would reach it too, or start a server of this
+      # container in its place.
+      - type: bind
+        source: /tmp/tmux-501
+        target: /tmp/host-tmux
+        bind:
+          create_host_path: false
       # Covers the stack's secrets, as agents run commands here. LibreChat
       # gets the values it needs from environment above. Edit .env in place:
       # a tool that replaces it on the host (sed -i, mv, many editors)
