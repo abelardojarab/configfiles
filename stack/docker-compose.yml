@@ -1428,7 +1428,8 @@ services:
       - "8094:8080"
 
   vllm:
-    image: vllm/vllm-openai:cu129-nightly-x86_64
+    build: ./vllm
+    image: stack-vllm:v0.32.0-cu129
     container_name: vllm
     restart: unless-stopped
     runtime: nvidia
@@ -1525,12 +1526,15 @@ services:
     # ships a qwen3-specific parser (Qwen3ParserReasoningAdapter) for
     # exactly this; --tool-call-parser qwen3_xml above already handles tool
     # calls, this handles reasoning/thinking content.
+    # 2026-12-23: with vLLM 0.32, gpu-memory-utilization 0.95 left 4.16 GiB
+    # per GPU for the KV cache and 131072 tokens need 4.31, so it did not
+    # start. 0.96 leaves 4.39.
     command: >
       --model barrydeen/Qwen3.8-27B-AWQ-4bit
       --served-model-name qwen3.8-27b
       --max-model-len 131072
       --tensor-parallel-size 2
-      --gpu-memory-utilization 0.95
+      --gpu-memory-utilization 0.96
       --max-num-seqs 2
       --enable-chunked-prefill
       --max-num-batched-tokens 4096
