@@ -21,7 +21,7 @@ groups:
   ops: [grafana, homeassistant, kubernetes, slurm, zabbix, portainer,
         elasticsearch, mlflow, minio]
   mail: [mail]
-  minecraft: [minecraft]
+  minecraft: [minecraft, minecraft-map]
   nextcloud: [nextcloud]
   browser: [playwright]
   3d-print: [openscad, print]
@@ -200,6 +200,13 @@ servers:
     url: {host: "http://127.0.0.1:18111/mcp",
           stack: "http://minecraft-mcp:8080/mcp"}
     headers: {Authorization: "Bearer ${MINECRAFT_MCP_TOKEN}"}
+    timeout: 180
+    offer_all_tools: true
+  minecraft-map:
+    # A picture takes about 20 seconds, and calls wait for one another. This
+    # covers a call that gives up after 60 seconds ahead of a slow one.
+    url: {host: "http://127.0.0.1:18117/mcp",
+          stack: "http://minecraft-map-mcp:8000/mcp"}
     timeout: 180
     offer_all_tools: true
 
