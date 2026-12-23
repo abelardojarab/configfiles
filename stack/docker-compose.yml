@@ -34,6 +34,7 @@ services:
       - HA_MCP_TOKEN=${HA_MCP_TOKEN:-}
       - JENKINS_MCP_TOKEN=${JENKINS_MCP_TOKEN:-}
       - NEXTCLOUD_MCP_AUTH=${NEXTCLOUD_MCP_AUTH:-}
+      - OPS_JUPYTER_MCP_TOKEN=${OPS_JUPYTER_MCP_TOKEN:-}
       - TMUX_MCP_TOKEN=${TMUX_MCP_TOKEN:-}
     volumes:
       - ~/containers/openhands:/home/openhands/.openhands
