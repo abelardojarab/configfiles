@@ -13,6 +13,7 @@ Run inside the image, which has its dependencies (from stack/):
 import asyncio
 import base64
 import http.server
+import io
 import json
 import os
 import socket
@@ -24,6 +25,7 @@ from unittest import mock
 
 import mcp  # pylint: disable=import-error
 import numpy
+import PIL.Image  # pylint: disable=import-error
 from mcp.server.mcpserver import Image  # pylint: disable=import-error
 from mcp.server.mcpserver import MCPServer  # pylint: disable=import-error
 from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
@@ -66,6 +68,18 @@ window.bluemap = {mapViewer: viewer};
 // The map comes after the page, as in BlueMap.
 if (!asked.has("no-map")) setTimeout(() => { viewer.map = map; }, 100);
 </script>"""
+
+
+def _jpeg(noise, height=1080):
+    """Return a JPEG 1920 wide; noise, 0 to 255, makes its file larger."""
+    pixels = numpy.random.default_rng(0).integers(
+        0, noise + 1, (height, 1920, 3), numpy.uint8)
+    file = io.BytesIO()
+    PIL.Image.fromarray(pixels).save(file, "jpeg", quality=85)
+    return file.getvalue()
+
+
+_JPEG = _jpeg(0)
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
@@ -152,6 +166,21 @@ class AddressTest(unittest.TestCase):
             "http://minecraft-java:8100/#world:5:68:-6:39:0:0:0:1:flat")
 
 
+class SmallCopyTest(unittest.TestCase):
+    def test_shrinks_only_until_the_copy_fits(self):
+        # Black is far under the limit. Noise 360 high is just over it at
+        # 1280 wide, with 150,448, and 1080 high also at 1024 wide.
+        for noise, height, size in ((0, 1080, (1280, 720)),
+                                    (0, 960, (1280, 640)),
+                                    (255, 360, (1024, 192)),
+                                    (255, 1080, (819, 461))):
+            with self.subTest(noise=noise, height=height):
+                copy = server._small_copy(_jpeg(noise, height))
+                image = PIL.Image.open(io.BytesIO(copy))
+                self.assertEqual((image.format, image.size), ("JPEG", size))
+                self.assertLessEqual(len(base64.b64encode(copy)), 150_000)
+
+
 class ToolTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -177,23 +206,24 @@ class ToolTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.01)
         self.drawing -= 1
         self.addresses.append(address)
-        return b"jpeg"
+        return _JPEG
 
     async def _call(self, **arguments):
         async with mcp.Client(server.server) as client:
             return await client.call_tool("take_map_picture", arguments)
 
     def _assert_picture(self, reply):
-        """Check that a reply holds the one saved picture; return its path."""
+        """Check for one saved picture and its small copy; return its path."""
         self.assertFalse(reply.is_error)
         self.assertEqual(len(reply.content), 2)
-        self.assertEqual(base64.b64decode(reply.content[1].data), b"jpeg")
+        self.assertEqual(base64.b64decode(reply.content[1].data),
+                         server._small_copy(_JPEG))
         self.assertEqual(reply.content[1].mime_type, "image/jpeg")
         path, = self.out.iterdir()
-        self.assertEqual(path.read_bytes(), b"jpeg")
+        self.assertEqual(path.read_bytes(), _JPEG)
         return path
 
-    async def test_saves_shares_and_returns_the_picture(self):
+    async def test_saves_and_shares_the_picture_and_returns_a_small_copy(self):
         reply = await self._call(x=1, z=2, blocks=60, view="top")
         path = self._assert_picture(reply)
         self.assertEqual(

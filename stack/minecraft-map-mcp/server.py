@@ -15,12 +15,14 @@ places.py finds a building by the name the town's NPCs know it by.
 import asyncio
 import base64
 import datetime
+import io
 import math
 from pathlib import Path
 from typing import Annotated
 from typing import Literal
 
 import mcp  # pylint: disable=import-error
+import PIL.Image  # pylint: disable=import-error
 import pydantic  # pylint: disable=import-error
 from mcp.server.mcpserver import Image  # pylint: disable=import-error
 from mcp.server.mcpserver import MCPServer  # pylint: disable=import-error
@@ -91,6 +93,12 @@ _IS_DRAWN = """() => {
 # Only the canvas: buttons and the names and heads of players lie over it.
 _PICTURE = """() => window.bluemap.mapViewer.renderer.domElement
     .toDataURL("image/jpeg", 0.85)"""
+# LibreChat drops a picture over its limit for a tool's reply, counted in
+# base64: 240,000 characters for a model with a context of 200,000 tokens and
+# 157,284 for one of 131,072. This leaves room for the text beside it.
+_MOST_BASE64 = 150_000
+_COPY_WIDTH = 1280  # To start with; its height follows.
+_COPY_QUALITY = 70
 # One browser at a time: each uses several cores and a gigabyte.
 _BROWSER_LOCK = asyncio.Lock()
 
@@ -124,6 +132,20 @@ async def _draw(address):
         except (async_api.Error, TimeoutError) as err:
             raise ToolError(f"BlueMap did not draw the map: {err!r}") from err
     return base64.b64decode(data_url.partition(",")[2])
+
+
+def _small_copy(picture):
+    """Return a JPEG shrunk until its base64 fits in _MOST_BASE64."""
+    image = PIL.Image.open(io.BytesIO(picture))
+    width = _COPY_WIDTH
+    while True:
+        copy = io.BytesIO()
+        image.resize((width, round(image.height * width / image.width))).save(
+            copy, "jpeg", quality=_COPY_QUALITY)
+        data = copy.getvalue()
+        if len(base64.b64encode(data)) <= _MOST_BASE64:
+            return data
+        width = width * 4 // 5
 
 
 async def _share(path):
@@ -160,15 +182,17 @@ async def take_map_picture(
     20 seconds.
 
     Returns the saved path, a link for the user or the reason there is
-    none, and the picture. Fails if BlueMap does not draw the map.
+    none, and a smaller copy of the picture. Fails if BlueMap does not draw
+    the map.
     """
     async with _BROWSER_LOCK:
         picture = await _draw(_address(x, z, blocks, view))
         stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         path = _OUT_DIR / f"{stamp}-minecraft-map.jpg"
         path.write_bytes(picture)
+    small = await asyncio.to_thread(_small_copy, picture)
     return [f"Saved: {path}\n{await _share(path)}",
-            Image(data=picture, format="jpeg")]
+            Image(data=small, format="jpeg")]
 
 
 def _area_of(place):
