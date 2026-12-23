@@ -1,0 +1,4 @@
+FROM laguna-s-2.1:ud-q4_k_xl-nodraft
+DRAFT ./laguna-s-2.1-DFlash-BF16-fcnorm.gguf
+PARAMETER num_batch 2048
+PARAMETER draft_num_predict 2
