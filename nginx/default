@@ -166,6 +166,10 @@ upstream adminer {
     server 127.0.0.1:8094;
 }
 
+upstream bluemap {
+    server 127.0.0.1:8100;
+}
+
 upstream ingress-nginx {
     server 127.0.0.1:30080;
 }
@@ -812,6 +816,15 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_pass http://filebrowser/api/ws/;
+    }
+
+    # BlueMap, the Minecraft server's 3D map. Behind Authentik like File
+    # Browser above: it shows where players are and has no login of its own.
+    location /bluemap/ {
+        auth_request     /outpost.goauthentik.io/auth/nginx;
+        error_page 401 = @goauthentik_proxy_signin;
+
+        proxy_pass http://bluemap/;
     }
 
     # MinIO S3 API & Web Console

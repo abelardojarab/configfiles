@@ -1785,7 +1785,8 @@ services:
       - "25565:25565"
       # 19132/udp moved to geyser-standalone below -- can't both bind it.
       # BlueMap's web map. It shows where players are and has no login, so
-      # keep it on the home network.
+      # keep this port on the home network. From outside, use nginx's
+      # /bluemap/, which asks for the Authentik login.
       - "8100:8100"
     environment:
       - EULA=TRUE
