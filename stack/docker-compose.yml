@@ -1558,7 +1558,8 @@ services:
   # without the draft model.
   glimmer:
     # server-cuda12 of 2026-12-21, CUDA 12.8; a digest, so that only an
-    # edit here moves it.
+    # edit here moves it. ubuntu06/glimmer/docker-compose.yml is a copy for
+    # the RTX 3090 there: change both together.
     image: ghcr.io/ggml-org/llama.cpp@sha256:dea7995daf6923cc6d2379ad9b00486c18115fcc1a7814168b193c5a5261c3b1
     container_name: glimmer
     restart: unless-stopped
