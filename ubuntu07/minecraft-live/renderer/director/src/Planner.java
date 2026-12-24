@@ -52,6 +52,8 @@ final class Planner {
         new Move("close up", 3, 0.4, 30, 2.6, 0.3));
     private static final Move OVERVIEW =
         new Move("overview", 34, 26, 50, 30, 22);
+    /** ServerReplay's own player in a recording, whom nobody sees. */
+    private static final String RECORDER = "-ChunkRecorder-";
     private static final int STEP = 10;
     private static final int LONGEST = 18 * 20;
     // the first ticks of a recording have no movement to show yet
@@ -107,6 +109,7 @@ final class Planner {
             for (var player : level.players()) {
                 if (!(player instanceof FlashbackFakePlayer)) continue;
                 String name = player.getGameProfile().name();
+                if (name.equals(RECORDER)) continue;
                 tracks.computeIfAbsent(name, key -> new TreeMap<>())
                     .put(tick, player.getEyePosition());
                 swings.computeIfAbsent(name, key -> new TreeMap<>())
