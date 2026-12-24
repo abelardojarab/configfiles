@@ -1,0 +1,152 @@
+"""Downloads the game, its loader, the mods and the shader pack.
+
+Run at image build: install.py <folder>. Leaves there libraries/, assets/,
+mods/, shaderpacks/, classpath and asset_index.
+"""
+import concurrent.futures
+import hashlib
+import json
+import pathlib
+import sys
+import urllib.parse
+import urllib.request
+
+GAME = "26.2"
+LOADER = "0.20.1"
+# Modrinth project: version. Those that must fit the server's recordings
+# are Flashback (reads them) and the game version.
+MODS = {
+    "fabric-api": "0.161.2+26.2",
+    "flashback": "0.43.6",
+    "iris": "1.11.4+26.2-fabric",
+    # Iris 1.11.4 refuses Sodium 0.9.4
+    "sodium": "mc26.2-0.9.2-fabric",
+}
+SHADERS = {"complementary-reimagined": "r5.10.1"}
+MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+FABRIC = "https://meta.fabricmc.net/v2/versions/loader"
+MODRINTH = "https://api.modrinth.com/v2/project"
+ASSETS = "https://resources.download.minecraft.net"
+
+
+def fetch(url):
+    """Returns the bytes at url. Raises OSError after three failed tries."""
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "minecraft-live-build"})
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as reply:
+                return reply.read()
+        except OSError:
+            if attempt == 2:
+                raise
+    raise AssertionError("unreachable")
+
+
+def save(url, path, algorithm=None, digest=None):
+    """Writes the file at url to path, and returns path.
+
+    Raises ValueError when it does not have the digest, if one is given,
+    and OSError when it cannot be downloaded or written.
+    """
+    data = fetch(url)
+    if digest and hashlib.new(algorithm, data).hexdigest() != digest:
+        raise ValueError(f"wrong {algorithm} for {url}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
+def for_linux(library):
+    """Returns whether the game loads library on 64-bit Linux."""
+    name = library["name"]
+    if "natives-" in name and not name.endswith("natives-linux"):
+        return False
+    rules = library.get("rules")
+    if not rules:
+        return True
+    allowed = False
+    for rule in rules:
+        if rule.get("os", {}).get("name", "linux") == "linux":
+            allowed = rule["action"] == "allow"
+    return allowed
+
+
+def maven_path(name):
+    """Returns the path of group:artifact:version in a Maven repository."""
+    group, artifact, version = name.split(":")
+    return (f"{group.replace('.', '/')}/{artifact}/{version}/"
+            f"{artifact}-{version}.jar")
+
+
+def modrinth(project, version, folder):
+    """Saves a Modrinth project's file for one version into folder.
+
+    Returns its path. Raises LookupError when GAME has no such version,
+    and what fetch and save raise.
+    """
+    choices = json.loads(fetch(f"{MODRINTH}/{project}/version"))
+    for each in choices:
+        fits = GAME in each["game_versions"]
+        if each["version_number"] == version and fits:
+            files = each["files"]
+            file = next((some for some in files if some.get("primary")),
+                        files[0])
+            path = folder / file["filename"]
+            return save(file["url"], path, "sha512",
+                        file["hashes"]["sha512"])
+    raise LookupError(f"{project} {version} for {GAME}")
+
+
+def main(root):
+    """Fills root with all that the client needs.
+
+    Raises what fetch, save and modrinth raise, and StopIteration when
+    Mojang does not list GAME.
+    """
+    versions = json.loads(fetch(MANIFEST))["versions"]
+    url = next(each["url"] for each in versions if each["id"] == GAME)
+    game = json.loads(fetch(url))
+    profile = json.loads(fetch(
+        f"{FABRIC}/{urllib.parse.quote(GAME)}/{LOADER}/profile/json"))
+    libraries = root / "libraries"
+    index = game["assetIndex"]
+    client = game["downloads"]["client"]
+    # url, path, algorithm, digest
+    files = [(client["url"], libraries / "client.jar", "sha1",
+              client["sha1"])]
+    loader_names = {each["name"].rsplit(":", 1)[0]
+                    for each in profile["libraries"]}
+    for library in filter(for_linux, game["libraries"]):
+        # the loader brings its own version of some
+        if library["name"].rsplit(":", 1)[0] in loader_names:
+            continue
+        jar = library["downloads"]["artifact"]
+        files.append((jar["url"], libraries / jar["path"], "sha1",
+                      jar["sha1"]))
+    for library in profile["libraries"]:
+        path = maven_path(library["name"])
+        files.append((library["url"] + path, libraries / path,
+                      "sha1", library.get("sha1")))
+    classpath = ":".join(str(path) for _, path, _, _ in files)
+    index_path = save(index["url"],
+                      root / "assets/indexes" / f"{index['id']}.json",
+                      "sha1", index["sha1"])
+    objects = json.loads(index_path.read_text())["objects"].values()
+    for digest in {each["hash"] for each in objects}:
+        part = f"{digest[:2]}/{digest}"
+        files.append((f"{ASSETS}/{part}", root / "assets/objects" / part,
+                      "sha1", digest))
+    with concurrent.futures.ThreadPoolExecutor(24) as pool:
+        for done in [pool.submit(save, *each) for each in files]:
+            done.result()
+    for project, version in MODS.items():
+        modrinth(project, version, root / "mods")
+    for project, version in SHADERS.items():
+        modrinth(project, version, root / "shaderpacks")
+    (root / "classpath").write_text(classpath)
+    (root / "asset_index").write_text(index["id"])
+
+
+if __name__ == "__main__":
+    main(pathlib.Path(sys.argv[1]))

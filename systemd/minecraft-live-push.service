@@ -1,0 +1,12 @@
+[Unit]
+Description=Move finished Minecraft recordings to ubuntu07
+
+[Service]
+Type=oneshot
+# When ubuntu07 is off this fails and the recordings stay; ServerReplay
+# deletes those older than six hours itself.
+ExecStart=%h/workspace/configfiles/bin/minecraft-live-push
+# This host keeps no user journal, so keep the output in a file.
+StandardOutput=append:%h/.cache/minecraft-live-push.log
+StandardError=inherit
+TimeoutStartSec=5min

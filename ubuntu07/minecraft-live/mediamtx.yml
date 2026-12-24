@@ -1,0 +1,27 @@
+# Takes the RTMP stream and serves it as RTMP and as a web page (HLS).
+logLevel: info
+rtsp: no
+webrtc: no
+srt: no
+moq: no
+rtmp: yes
+rtmpAddress: :1935
+hls: yes
+hlsAddress: :8888
+hlsVariant: mpegts
+hlsAlwaysRemux: yes
+hlsSegmentCount: 7
+hlsSegmentDuration: 2s
+authInternalUsers:
+  # Only the streamer, which shares this container's network, may send.
+  - user: any
+    ips: ["127.0.0.1", "::1"]
+    permissions:
+      - action: publish
+        path: live
+  - user: any
+    permissions:
+      - action: read
+        path: live
+paths:
+  live:

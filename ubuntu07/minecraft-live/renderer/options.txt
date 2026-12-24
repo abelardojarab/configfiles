@@ -1,0 +1,17 @@
+onboardAccessibility:false
+skipMultiplayerWarning:true
+tutorialStep:none
+pauseOnLostFocus:false
+inactivityFpsLimit:"minimized"
+narrator:0
+enableVsync:false
+maxFps:260
+fullscreen:false
+renderDistance:12
+simulationDistance:5
+entityDistanceScaling:1.0
+bobView:false
+guiScale:2
+soundCategory_music:0.0
+preferredGraphicsBackend:"opengl"
+glDebugVerbosity:0

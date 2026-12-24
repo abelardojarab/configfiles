@@ -1,0 +1,10 @@
+[Unit]
+Description=Move finished Minecraft recordings to ubuntu07 twice a minute
+
+[Timer]
+OnActiveSec=10s
+OnUnitInactiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

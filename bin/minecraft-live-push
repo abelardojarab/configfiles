@@ -1,0 +1,16 @@
+#!/bin/sh
+# Moves the finished recordings of the Minecraft city to ubuntu07, which
+# films them (ubuntu07/minecraft-live/). Run by minecraft-live-push.timer.
+set -eu
+recordings="$HOME/containers/minecraft-java/recordings/chunks/city"
+target=ubuntu07:containers/minecraft-live/replays/
+
+cd "$recordings"
+# ServerReplay writes a .zip under its final name: one untouched for a few
+# seconds is complete.
+finished=$(find . -maxdepth 1 -name '*.zip' -not -newermt '-10 seconds')
+[ -n "$finished" ] || exit 0
+printf '%s\n' "$finished" |
+  rsync --archive --files-from=- --remove-source-files \
+    --timeout=60 -e 'ssh -o BatchMode=yes -o ConnectTimeout=10' \
+    . "$target"

@@ -1,0 +1,107 @@
+"""Tests of what the image build downloads, without a network.
+
+Run in this folder: python3 -m unittest test_install
+"""
+import hashlib
+import json
+import pathlib
+import tempfile
+import unittest
+from unittest import mock
+
+import install
+
+
+def library(name, *rules):
+    found = {"name": name}
+    if rules:
+        found["rules"] = [
+            {"action": action, **({"os": {"name": system}} if system else {})}
+            for action, system in rules]
+    return found
+
+
+class InstallTest(unittest.TestCase):
+    def test_libraries_for_linux(self):
+        for wanted, each in (
+                (True, library("a:b:1")),
+                (True, library("a:b:1:natives-linux")),
+                (False, library("a:b:1:natives-linux-arm64")),
+                (False, library("a:b:1:natives-windows")),
+                (True, library("a:b:1", ("allow", "linux"))),
+                (False, library("a:b:1", ("allow", "osx"))),
+                (True, library("a:b:1", ("allow", None),
+                               ("disallow", "osx"))),
+                (False, library("a:b:1", ("allow", None),
+                                ("disallow", "linux")))):
+            with self.subTest(each=each):
+                self.assertEqual(install.for_linux(each), wanted)
+
+    def test_maven_path(self):
+        self.assertEqual(install.maven_path("net.fabricmc:loader:0.20.1"),
+                         "net/fabricmc/loader/0.20.1/loader-0.20.1.jar")
+
+    def test_a_wrong_digest_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(install, "fetch", return_value=b"jar"):
+            path = pathlib.Path(folder, "deep", "a.jar")
+            with self.assertRaises(ValueError):
+                install.save("url", path, "sha1", "0" * 40)
+            self.assertFalse(path.exists())
+            install.save("url", path, "sha1",
+                         hashlib.sha1(b"jar").hexdigest())
+            self.assertEqual(path.read_bytes(), b"jar")
+
+    def test_a_mod_must_fit_the_game(self):
+        file = {"url": "url", "filename": "mod.jar",
+                "hashes": {"sha512": hashlib.sha512(b"jar").hexdigest()}}
+        listing = json.dumps([{"version_number": "1", "files": [file],
+                               "game_versions": ["1.0"]}]).encode()
+        with mock.patch.object(install, "fetch", return_value=listing), \
+                self.assertRaises(LookupError):
+            install.modrinth("mod", "1", pathlib.Path("unused"))
+
+    def test_the_right_version_of_a_mod_is_saved(self):
+        def version(number, game, kinds=("sources", "mod")):
+            files = [{"url": f"{number}-{game}-{kind}",
+                      "filename": f"{kind}.jar", "primary": kind == "mod",
+                      "hashes": {"sha512": hashlib.sha512(b"jar").hexdigest()}}
+                     for kind in kinds]
+            return {"version_number": number, "game_versions": [game],
+                    "files": files}
+        listing = json.dumps([version("2", install.GAME), version("1", "1.0"),
+                              version("1", install.GAME),
+                              version("3", install.GAME, ["one", "other"])
+                              ]).encode()
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(install, "fetch",
+                                  side_effect=[listing, b"jar"] * 2) as fetch:
+            path = install.modrinth("mod", "1", pathlib.Path(folder))
+            self.assertEqual(path, pathlib.Path(folder, "mod.jar"))
+            self.assertEqual(path.read_bytes(), b"jar")
+            fetch.assert_called_with(f"1-{install.GAME}-mod")
+            # none is marked as the primary file
+            path = install.modrinth("mod", "3", pathlib.Path(folder))
+            self.assertEqual(path, pathlib.Path(folder, "one.jar"))
+
+    def test_a_file_without_a_digest_is_saved(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(install, "fetch", return_value=b"jar"):
+            path = install.save("url", pathlib.Path(folder, "a.jar"), "sha1")
+            self.assertEqual(path.read_bytes(), b"jar")
+
+    def test_a_failed_download_is_tried_again(self):
+        reply = mock.MagicMock()
+        reply.__enter__.return_value.read.return_value = b"jar"
+        with mock.patch("urllib.request.urlopen",
+                        side_effect=[OSError, OSError, reply]):
+            self.assertEqual(install.fetch("https://a.test"), b"jar")
+        with mock.patch("urllib.request.urlopen",
+                        side_effect=OSError) as tries:
+            with self.assertRaises(OSError):
+                install.fetch("https://a.test")
+        self.assertEqual(tries.call_count, 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

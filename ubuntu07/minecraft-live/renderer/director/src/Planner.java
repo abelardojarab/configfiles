@@ -1,0 +1,217 @@
+package director;
+
+import com.moulberry.flashback.playback.FlashbackFakePlayer;
+import com.moulberry.flashback.playback.ReplayServer;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.TreeMap;
+import java.util.concurrent.TimeUnit;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+
+/**
+ * Cuts a replay into shots: for each stretch of time it takes the player
+ * who does most, and a camera move that keeps that player in view.
+ */
+final class Planner {
+    /**
+     * Where the camera's eye is at a tick, where it looks, and how many
+     * blocks away the picture is sharp.
+     */
+    record Pose(int tick, Vec3 eye, float yaw, float pitch, double focus) { }
+
+    record Shot(String star, String move, int start, int end,
+            List<Pose> poses) {
+        String title() {
+            return star + ": " + move;
+        }
+    }
+
+    interface Seek {
+        void to(int tick) throws Exception;
+    }
+
+    private record Move(String name, double distance, double height,
+        double turn, double endDistance, double endHeight) { }
+
+    // Distances and heights in blocks, turns in degrees over the shot.
+    private static final List<Move> MOVES = List.of(
+        new Move("orbit", 6, 2, 70, 5, 1.5),
+        new Move("slow orbit", 5, 1.2, -40, 5, 2),
+        new Move("push in", 10, 4, 15, 4, 1),
+        new Move("crane down", 13, 10, 30, 5, 1.5),
+        new Move("pull back", 4, 0.8, -20, 9, 4),
+        new Move("close up", 3, 0.4, 30, 2.6, 0.3));
+    private static final Move OVERVIEW =
+        new Move("overview", 34, 26, 50, 30, 22);
+    private static final int STEP = 10;
+    private static final int LONGEST = 18 * 20;
+    // the first ticks of a recording have no movement to show yet
+    private static final int LEAD_IN = 40;
+    /** The camera starts from the best of this many directions. */
+    private static final int SIDES = 12;
+    /** The share of a shot in which nothing may hide the star. */
+    private static final double CLEAR = 0.95;
+
+    private final ReplayServer server;
+    private final Seek seek;
+    private final Random random = new Random();
+    /** Player -> tick -> where the eyes are. */
+    private final Map<String, TreeMap<Integer, Vec3>> tracks = new HashMap<>();
+    private final Map<String, TreeMap<Integer, Boolean>> swings =
+        new HashMap<>();
+
+    Planner(ReplayServer server, Seek seek) {
+        this.server = server;
+        this.seek = seek;
+    }
+
+    List<Shot> plan() throws Exception {
+        int end = server.getTotalReplayTicks() - 1;
+        for (int tick = LEAD_IN; tick <= end; tick += STEP) {
+            seek.to(tick);
+            int now = tick;
+            onServer(() -> note(now));
+        }
+        List<Shot> shots = new ArrayList<>();
+        int count = Math.max(1, Math.ceilDiv(end - LEAD_IN, LONGEST));
+        int length = (end - LEAD_IN) / count / STEP * STEP;
+        String last = null;
+        for (int index = 0; index < count && length > 0; index++) {
+            int start = LEAD_IN + index * length;
+            List<String> stars = stars(start, start + length, last);
+            if (stars.isEmpty()) continue;
+            seek.to(start);
+            Shot[] shot = new Shot[1];
+            onServer(() -> shot[0] = shoot(stars, start, start + length));
+            last = shot[0].star();
+            shots.add(shot[0]);
+        }
+        return shots;
+    }
+
+    private void onServer(Runnable work) throws Exception {
+        server.submit(work).get(60, TimeUnit.SECONDS);
+    }
+
+    private void note(int tick) {
+        for (ServerLevel level : server.getAllLevels()) {
+            for (var player : level.players()) {
+                if (!(player instanceof FlashbackFakePlayer)) continue;
+                String name = player.getGameProfile().name();
+                tracks.computeIfAbsent(name, key -> new TreeMap<>())
+                    .put(tick, player.getEyePosition());
+                swings.computeIfAbsent(name, key -> new TreeMap<>())
+                    .put(tick, player.swinging);
+            }
+        }
+    }
+
+    /** The players there from start to end, the busiest first. */
+    private List<String> stars(int start, int end, String last) {
+        Map<String, Double> scores = new HashMap<>();
+        tracks.forEach((name, track) -> {
+            var part = track.subMap(start, true, end, true);
+            // one sample at each end too
+            if (part.size() < (end - start) / STEP + 1) return;
+            double walked = 0;
+            Vec3 before = null;
+            for (Vec3 eye : part.values()) {
+                if (before != null) {
+                    walked += Math.min(3, eye.distanceTo(before));
+                }
+                before = eye;
+            }
+            long swung = swings.get(name).subMap(start, true, end, true)
+                .values().stream().filter(each -> each).count();
+            double score = walked + 3 * swung + 4 * random.nextDouble();
+            // the same player twice in a row only when the others stand still
+            scores.put(name, name.equals(last) ? score / 3 : score);
+        });
+        return scores.keySet().stream()
+            .sorted((one, other) -> Double.compare(scores.get(other),
+                scores.get(one))).toList();
+    }
+
+    /** Returns the best shot of one of stars, which must not be empty. */
+    private Shot shoot(List<String> stars, int start, int end) {
+        List<Move> moves = new ArrayList<>(MOVES);
+        for (String star : stars) {
+            // any move will do that keeps the star in view
+            Collections.shuffle(moves, random);
+            for (Move move : moves) {
+                List<Pose> best = null;
+                double most = CLEAR;
+                for (int side = 0; side < SIDES; side++) {
+                    double angle = (side + random.nextDouble()) * 360 / SIDES;
+                    List<Pose> poses = poses(star, move, angle, start, end);
+                    double clear = clear(star, poses);
+                    if (clear < most) continue;
+                    most = clear;
+                    best = poses;
+                }
+                if (best == null) continue;
+                return new Shot(star, move.name(), start, end, best);
+            }
+        }
+        // indoors with no room for the camera: show the town around it
+        String star = stars.getFirst();
+        return new Shot(star, OVERVIEW.name(), start, end,
+            poses(star, OVERVIEW, random.nextInt(360), start, end));
+    }
+
+    private List<Pose> poses(String star, Move move, double angle,
+            int start, int end) {
+        List<Pose> poses = new ArrayList<>();
+        for (int tick = start; tick <= end; tick += STEP) {
+            double done = (double) (tick - start) / (end - start);
+            double eased = done * done * (3 - 2 * done);
+            double turn = Math.toRadians(angle + move.turn() * done);
+            double away = move.distance()
+                + (move.endDistance() - move.distance()) * eased;
+            double up = move.height()
+                + (move.endHeight() - move.height()) * eased;
+            Vec3 target = smooth(star, tick);
+            Vec3 eye = target.add(Math.cos(turn) * away, up,
+                Math.sin(turn) * away);
+            Vec3 look = target.subtract(eye);
+            // Flashback turns the short way round past 180 degrees
+            float yaw = (float) Math.toDegrees(Math.atan2(-look.x, look.z));
+            float pitch = (float) -Math.toDegrees(
+                Math.atan2(look.y, Math.hypot(look.x, look.z)));
+            poses.add(new Pose(tick, eye, yaw, pitch, look.length()));
+        }
+        return poses;
+    }
+
+    /** Where star's eyes are around tick, without the steps and jumps. */
+    private Vec3 smooth(String star, int tick) {
+        var around = tracks.get(star).subMap(tick - 2 * STEP, true,
+            tick + 2 * STEP, true).values();
+        Vec3 sum = Vec3.ZERO;
+        for (Vec3 eye : around) sum = sum.add(eye);
+        return sum.scale(1.0 / around.size());
+    }
+
+    /** The share of poses that are in the open and see star. */
+    private double clear(String star, List<Pose> poses) {
+        ServerLevel level = server.overworld();
+        long seen = poses.stream().filter(pose -> {
+            BlockPos at = BlockPos.containing(pose.eye());
+            Vec3 target = tracks.get(star).get(pose.tick());
+            return level.getBlockState(at).isAir()
+                && level.clip(new ClipContext(pose.eye(), target,
+                    ClipContext.Block.VISUAL, ClipContext.Fluid.ANY,
+                    CollisionContext.empty())).getType() == HitResult.Type.MISS;
+        }).count();
+        return (double) seen / poses.size();
+    }
+}

@@ -1,0 +1,71 @@
+# The Minecraft city as a film: a delayed stream with shaders, drawn on
+# ubuntu07's Tesla V100.
+#
+# How it gets there:
+#   1. ServerReplay on the Super-Server's Minecraft server records the city
+#      in pieces of two minutes (stack/minecraft-live/).
+#   2. A timer there moves each finished piece to ./replays here.
+#   3. renderer opens it in Flashback, picks a player and a camera move for
+#      each shot, and films it with Iris and Complementary Reimagined.
+#   4. streamer plays the shots in a row to mediamtx, over RTMP.
+#   5. nginx on the Super-Server shows mediamtx's page at /minecraft-live/,
+#      behind the login. At home, rtmp://ubuntu07/live works in VLC.
+#
+# Install, on ubuntu07:
+#   1. Copy this folder to ~/containers/minecraft-live/. Docker is a snap
+#      there and reads only what is under /home.
+#   2. mkdir -p replays shots && docker compose up -d --build
+#
+# After a driver update, set NVIDIA_DRIVER to the new version and build
+# again: the image brings the driver's OpenGL and encoder libraries, which
+# the host does not have.
+services:
+  renderer:
+    build:
+      context: renderer
+      args:
+        - NVIDIA_DRIVER=575.57.08
+    image: minecraft-live:local
+    # One films at about the speed of the game, held up by a single CPU
+    # thread; two, each with every other recording, keep up.
+    scale: 2
+    restart: unless-stopped
+    init: true
+    runtime: nvidia
+    environment:
+      # GPU 0 is the V100; GPU 1, the TITAN V, stays free.
+      - NVIDIA_VISIBLE_DEVICES=0
+      - NVIDIA_DRIVER_CAPABILITIES=all
+      - WIDTH=1920
+      - HEIGHT=1080
+      # the rate of cinema films
+      - FRAME_RATE=24
+      - MEMORY=6G
+    cpus: 8
+    mem_limit: 10g
+    volumes:
+      - ./replays:/replays
+      - ./shots:/shots
+
+  mediamtx:
+    image: bluenviron/mediamtx:1
+    container_name: minecraft-live-mediamtx
+    restart: unless-stopped
+    ports:
+      - "1935:1935"
+      # 8888 is taken on ubuntu07
+      - "8898:8888"
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+
+  streamer:
+    image: minecraft-live:local
+    container_name: minecraft-live-streamer
+    restart: unless-stopped
+    init: true
+    # so that it reaches mediamtx at 127.0.0.1, the only address that may send
+    network_mode: service:mediamtx
+    depends_on: [mediamtx, renderer]
+    command: ["python3", "/opt/minecraft/stream.py"]
+    volumes:
+      - ./shots:/shots

@@ -1888,7 +1888,12 @@ services:
       # ~/containers/minecraft-java/config/bluemap; then run bluemap reload.
       # 2026-12-22: worldedit, which pastes .schem files, for buildings copied
       # from other worlds. It also runs on the server only and adds no blocks.
-      - MODRINTH_PROJECTS=fabric-api,lithium,ferrite-core,krypton,audaki-cart-engine,move-minecarts,collective,villager-names-serilum,dungeons-and-taverns,chunky,terralith,incendium:alpha,nullscape,lithostitched,towns-and-towers,cristel-lib,cloth-config,moogs-voyager-structures,moogs-structure-lib,explorify,structory,tidal-towns,bluemap,worldedit
+      # 2026-12-24: server-replay (and the Kotlin library it needs) records
+      # the city for the film on ubuntu07 (ubuntu07/minecraft-live/). It
+      # runs on the server only and adds no blocks, so Bedrock players still
+      # join. Its settings are stack/minecraft-live/server-replay.json, to be
+      # copied to ~/containers/minecraft-java/config/server-replay/config.json.
+      - MODRINTH_PROJECTS=fabric-api,lithium,ferrite-core,krypton,audaki-cart-engine,move-minecarts,collective,villager-names-serilum,dungeons-and-taverns,chunky,terralith,incendium:alpha,nullscape,lithostitched,towns-and-towers,cristel-lib,cloth-config,moogs-voyager-structures,moogs-structure-lib,explorify,structory,tidal-towns,bluemap,worldedit,server-replay,fabric-language-kotlin
       # Optional Classic Faithful 32x Jappa (2026r20, 26.2) texture pack offered to Java players from the Modrinth
       # CDN -- chosen over Faithful 64x, which looked too smooth/"plastic"; Jappa keeps the vanilla painted style.
       # Bedrock players get the matching Classic Faithful 32x Jappa Bedrock pack (packaged from the official

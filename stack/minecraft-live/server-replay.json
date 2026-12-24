@@ -1,0 +1,30 @@
+{
+  "default_encoding": "flashback",
+  "world_name": "Wolf Ridge",
+  "server_name": "Wolf Ridge",
+  "chunk_recording_path": "./recordings/chunks",
+  "player_recording_path": "./recordings/players",
+  "max_duration": "2m",
+  "restart_after_max_duration": true,
+  "delete_replays_after_duration": "6h",
+  "recover_unsaved_replays": false,
+  "chunk_recorder_load_radius": -1,
+  "chunk_recording_strategy": "always",
+  "pause_notify_players": false,
+  "notify_admins_of_status": false,
+  "ignore_chat_packets": true,
+  "ignore_action_bar_packets": true,
+  "ignore_scoreboard_packets": true,
+  "automatically_record": true,
+  "player_predicate": { "type": "none" },
+  "chunks": [
+    {
+      "name": "city",
+      "dimension": "minecraft:overworld",
+      "from_x": -14,
+      "from_z": -4,
+      "to_x": 8,
+      "to_z": 14
+    }
+  ]
+}
