@@ -1923,6 +1923,12 @@ services:
     image: node:22-alpine
     container_name: ai-bots
     restart: unless-stopped
+    # the default keeps every line for good: 3.6 GB in six days once
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     user: "501:501"
     depends_on:
       - viaproxy
