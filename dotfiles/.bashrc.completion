@@ -106,7 +106,14 @@ if command -v fzf >/dev/null 2>&1; then
   fi
   export FZF_ALT_C_OPTS="--preview 'tree -C -L 2 {} | head -100'"
   export FZF_CTRL_R_OPTS="--preview 'echo {}' --preview-window=down:3:wrap:hidden --bind '?:toggle-preview'"
-  eval "$(fzf --bash)"
+  # _fd stays set: the _fzf_compgen functions read it at each completion.
+  unset _bat
+fi
+
+# fzf before 0.48 has no --bash option; there, skip the key bindings and the
+# ** completion and keep the plain completions above.
+if command -v fzf >/dev/null 2>&1 && _fzf_init=$(fzf --bash 2>/dev/null); then
+  eval "$_fzf_init"
   # Up/Down keep prefix-matching history (~/.inputrc); Ctrl-R is the fuzzy one.
 
   # ** completion for tmux targets and tm: `tmux attach -t **<Tab>`, `tm **<Tab>`.
@@ -129,6 +136,5 @@ if command -v fzf >/dev/null 2>&1; then
   }
   complete -o default -F _tmux_or_fzf tmux
   complete -F _tmux_or_fzf tm
-  # _fd stays set: the _fzf_compgen functions read it at each completion.
-  unset _bat
+  unset _fzf_init
 fi
