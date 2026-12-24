@@ -26,6 +26,9 @@ terminals close when the next session starts.
 tmux-mcp follows commands through PROMPT_COMMAND, which dotfiles/.bashrc
 keeps in these terminals. It needs tmux 3.2 or later.
 
+A search through the whole home folder or a whole drive is refused, see
+broad_search.py: it takes hours, and the agent waits for it.
+
 A caller can run any command as the user, on the host. So every request
 must carry "Authorization: Bearer $TMUX_MCP_TOKEN"; the server reads that
 token from the file TMUX_MCP_ENV_FILE names (stack/.env) and will not start
@@ -53,8 +56,11 @@ from starlette import responses  # pylint: disable=import-error
 sys.path.insert(0, str(
     pathlib.Path(__file__).resolve().parent.parent / "mcp-groups"))
 import mcp_sync  # noqa: E402  pylint: disable=C0413,E0401
+import broad_search  # noqa: E402  pylint: disable=C0413,C0411
 
 _TMUX_MCP = pathlib.Path.home() / ".local/bin/tmux-mcp"
+# Where a new terminal starts.
+_FOLDER = str(pathlib.Path.home() / "workspace")
 # This server's own settings. A program that an agent starts may read PORT.
 # With the uv ones, "uv pip install" would change this server's packages.
 _OWN = ("BIND", "PORT", "TMUX_MCP_ENV_FILE", "VIRTUAL_ENV", "UV",
@@ -99,7 +105,7 @@ class _Client(proxy.StatefulProxyClient):
                 if folder != own)
         return transports.StdioTransport(
             str(self._command[0]), self._command[1:], env=env,
-            cwd=str(pathlib.Path.home() / "workspace"))
+            cwd=_FOLDER)
 
     def new(self):
         """Return a client for a new session."""
@@ -140,7 +146,8 @@ class _Terminals(middleware.Middleware):
         """Pass a call on to the caller's own terminal, or to a new one.
 
         Raises ToolError for a tool that is not offered, for a slot that was
-        not given out, and when a call is at work in every slot.
+        not given out, for a search through a whole home folder or drive,
+        and when a call is at work in every slot.
         """
         name = context.message.name
         if name not in _OFFERED:
@@ -150,6 +157,16 @@ class _Terminals(middleware.Middleware):
         arguments = dict(context.message.arguments or {})
         slots = self._sessions[context.fastmcp_context.session_id]
         slot = arguments.get("slot")
+        broad = broad_search.find(
+            str(arguments.get("keys" if name == "send-keys" else "command")
+                or ""),
+            _FOLDER if slot is None else None)
+        if broad:
+            raise fastmcp.exceptions.ToolError(
+                f"not run: a search through all of {broad} takes hours. "
+                "Search one project folder instead, such as "
+                "~/containers/librechat, or use the code tools for source "
+                "trees")
         reused = False
         if slot is None and name in _STARTING:
             slot, reused = self._free(slots)
@@ -250,7 +267,8 @@ def _server(token, command):
             "waits for it; start-and-watch starts a server or a long job "
             "and returns when a pattern shows up; send-keys with literal "
             "false sends keys such as C-c. Close each of your slots with "
-            "close-pane when done. Commands run on the host as the "
+            "close-pane when done. Never search the whole home folder or a "
+            "whole drive: that is refused. Commands run on the host as the "
             "user, not in a sandbox."),
         # FastMCP means this for tests because the token is in plain text, as
         # it is in stack/.env anyway.

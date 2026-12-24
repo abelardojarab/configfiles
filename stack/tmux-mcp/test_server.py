@@ -2,7 +2,7 @@
 
 Run from stack/tmux-mcp:
   uv run --no-project --python 3.12 --with fastmcp==4.2.11 \
-      --with uvicorn==0.58.0 --with pyyaml==6.0.3 python -m unittest test_server
+      --with uvicorn==0.58.0 --with pyyaml==6.0.3 python -m unittest
 """
 
 # The tests check the module's private helpers directly.
@@ -232,6 +232,23 @@ class SlotsTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(arguments), self.assertRaisesRegex(
                     fastmcp.exceptions.ToolError, "not a terminal of yours"):
                 await self._call(name, arguments, session)
+
+    async def test_a_search_through_everything_is_not_passed_on(self):
+        slot = await self._call("execute-command", {"command": "ls"})
+        self.passed_on.clear()
+        for name, arguments in (
+                ("execute-command", {"command": "grep -r x ~"}),
+                ("execute-command", {"command": "grep -r x .."}),
+                ("start-and-watch", {"command": "find / -name x"}),
+                ("send-keys", {"slot": slot, "keys": "grep -r x ~"})):
+            with self.subTest(name), self.assertRaisesRegex(
+                    fastmcp.exceptions.ToolError, "not run"):
+                await self._call(name, arguments)
+        self.assertEqual(self.passed_on, [])
+        # Its folder is not known any more.
+        await self._call("execute-command",
+                         {"slot": slot, "command": "grep -r x .."})
+        self.assertEqual(self.passed_on, [("execute-command", slot)])
 
     async def test_a_closed_terminal_is_no_longer_the_callers(self):
         slot = await self._call("execute-command")
