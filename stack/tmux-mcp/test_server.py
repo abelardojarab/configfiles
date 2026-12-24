@@ -17,6 +17,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import urllib.error
 import urllib.request
@@ -113,23 +114,27 @@ class ServerTest(unittest.TestCase):
                         for name, arguments in calls]
         return asyncio.run(run())
 
-    def test_a_new_terminal_is_isolated_and_has_a_number(self):
-        self.assertEqual(self._got(
-            ("execute-command", {"command": "ls"}),
-            ("send-keys", {"slot": 3, "isolated": False}),
-            ("run-in-repl", {"slot": None}),
-            ("start-and-watch", {})), [
-                [1, True, "ls", None], [3, True, None, None],
-                [1, True, None, None], [1, True, None, None]])
+    # Two chats of one session once both got slot 1 and mixed their commands.
+    def test_calls_without_a_slot_get_terminals_of_their_own(self):
+        got = self._got(("execute-command", {"command": "ls"}),
+                        ("start-and-watch", {"slot": None, "window": True}))
+        self.assertEqual([reply[1:] for reply in got],
+                         [[True, "ls", None], [True, None, None]])
+        self.assertNotEqual(got[0][0], got[1][0])
 
-    def test_a_new_terminal_never_asks_for_a_window(self):
-        self.assertEqual(self._got(("start-and-watch", {"window": True})),
-                         [[1, True, None, None]])
+    def test_a_terminal_is_used_again_by_its_number(self):
+        async def run():
+            async with self._client() as client:
+                slot = (await self._call(client, "execute-command"))[1]
+                return slot, [
+                    (await self._call(client, name, slot=slot))[1:3]
+                    for name in ("execute-command", "send-keys",
+                                 "run-in-repl", "capture-pane")]
+        slot, got = asyncio.run(run())
+        self.assertEqual(got, [[slot, True]] * 3 + [[slot, None]])
 
-    def test_a_call_that_opens_no_terminal_is_passed_on_as_it_is(self):
-        self.assertEqual(self._got(("capture-pane", {"slot": 2}),
-                                   ("capture-pane", {})),
-                         [[2, None, None, None], [None, None, None, None]])
+    def test_list_slots_needs_no_terminal(self):
+        self.assertEqual(self._got(("list-slots", {})), [[None] * 4])
 
     def test_tools_that_need_a_window_are_not_offered(self):
         async def run():
@@ -169,42 +174,107 @@ class TerminalsTest(unittest.TestCase):
                         {"type": "object"})]
         shown = asyncio.run(server._Terminals().on_list_tools(None, tools))
         self.assertEqual([tool.parameters for tool in shown], [
-            {"type": "object", "properties": {
+            {"type": "object", "required": ["slot"], "properties": {
                 "slot": server._SLOT, "keys": text}},
             {"type": "object", "properties": {}}])
 
-    def test_only_close_pane_is_shown_to_need_a_slot(self):
+    def test_a_tool_that_opens_no_new_terminal_is_shown_to_need_a_slot(self):
         async def tools(_):
             return [fastmcp.tools.Tool(name=name, parameters={
-                "type": "object", "properties": {}, "required": []})
-                    for name in ("close-pane", "pane-state")]
+                "type": "object", "properties": {"slot": {}},
+                "required": ["command"]})
+                    for name in ("run-in-repl", "execute-command")]
         shown = asyncio.run(server._Terminals().on_list_tools(None, tools))
         self.assertEqual([tool.parameters["required"] for tool in shown],
-                         [["slot"], []])
+                         [["command", "slot"], ["command"]])
+        self.assertIn("Leave it out", str(shown[1].parameters))
 
-    def test_a_call_may_leave_out_the_arguments(self):
+
+class SlotsTest(unittest.IsolatedAsyncioTestCase):
+    """Which terminal a call gets, without a server."""
+
+    def setUp(self):
+        self.terminals = server._Terminals()
+        self.passed_on = []
+
+    async def _call(self, name, arguments=None, session="s", wait=None):
+        """Return the slot a call got; it takes until wait is set."""
         async def forward(context):
-            return context.message.arguments
-        call = middleware.MiddlewareContext(
-            message=mcp_types.CallToolRequestParams(name="run-in-repl"))
-        self.assertEqual(
-            asyncio.run(server._Terminals().on_call_tool(call, forward)),
-            {"slot": 1, "isolated": True})
+            self.passed_on.append((context.message.name,
+                                   context.message.arguments["slot"]))
+            if wait:
+                await wait.wait()
+            return context.message.arguments["slot"]
+        return await self.terminals.on_call_tool(middleware.MiddlewareContext(
+            message=mcp_types.CallToolRequestParams(
+                name=name, arguments=arguments),
+            fastmcp_context=types.SimpleNamespace(session_id=session)),
+                                                 forward)
 
-    def test_close_pane_takes_the_number_of_one_slot_only(self):
-        async def forward(context):
-            return context.message.arguments
+    async def _start(self, name, arguments=None):
+        """Return a call at work, and the event that ends it."""
+        done = asyncio.Event()
+        count = len(self.passed_on)
+        task = asyncio.create_task(self._call(name, arguments, wait=done))
+        while len(self.passed_on) == count and not task.done():
+            await asyncio.sleep(0)
+        return task, done
 
-        def close(arguments):
-            return asyncio.run(server._Terminals().on_call_tool(
-                middleware.MiddlewareContext(
-                    message=mcp_types.CallToolRequestParams(
-                        name="close-pane", arguments=arguments)), forward))
-        self.assertEqual(close({"slot": 3}), {"slot": 3})
-        for arguments in (None, {}, {"slot": None}, {"slot": "all"}):
+    async def test_a_slot_that_was_not_given_out_is_refused(self):
+        with mock.patch.object(server.random, "choice", return_value=1):
+            await self._call("execute-command")
+        for name, arguments, session in (
+                ("execute-command", {"slot": 2}, "s"),
+                ("execute-command", {"slot": 1}, "another"),
+                ("send-keys", None, "s"), ("send-keys", {"slot": True}, "s"),
+                ("send-keys", {"slot": [1]}, "s"),
+                ("close-pane", {"slot": "all"}, "s")):
             with self.subTest(arguments), self.assertRaisesRegex(
-                    fastmcp.exceptions.ToolError, "your own slot"):
-                close(arguments)
+                    fastmcp.exceptions.ToolError, "not a terminal of yours"):
+                await self._call(name, arguments, session)
+
+    async def test_a_closed_terminal_is_no_longer_the_callers(self):
+        slot = await self._call("execute-command")
+        await self._call("close-pane", {"slot": slot})
+        with self.assertRaisesRegex(fastmcp.exceptions.ToolError, "not a"):
+            await self._call("capture-pane", {"slot": slot})
+        self.assertEqual(self.passed_on, [("execute-command", slot),
+                                          ("close-pane", slot)])
+
+    async def test_two_calls_may_close_a_terminal_with_a_third_at_work(self):
+        task, done = await self._start("execute-command")
+        slot = self.passed_on[0][1]
+        first, close = await self._start("close-pane", {"slot": slot})
+        await self._call("close-pane", {"slot": slot})
+        with self.assertRaisesRegex(fastmcp.exceptions.ToolError, "not a"):
+            await self._call("capture-pane", {"slot": slot})
+        with mock.patch.object(server.random, "choice", return_value=slot):
+            await self._call("execute-command")
+        close.set()
+        done.set()
+        self.assertEqual([await first, await task], [slot, slot])
+        self.assertEqual(await self._call("send-keys", {"slot": slot}), slot)
+
+    # The first is at work and the second was used again, so the third goes.
+    async def test_with_all_in_use_the_longest_idle_terminal_goes(self):
+        task, done = await self._start("execute-command")
+        slots = [await self._call("execute-command") for _ in range(63)]
+        self.assertEqual({self.passed_on[0][1], *slots}, set(range(1, 65)))
+        await self._call("send-keys", {"slot": slots[0]})
+        self.passed_on.clear()
+        self.assertEqual(await self._call("execute-command"), slots[1])
+        self.assertEqual(self.passed_on, [("close-pane", slots[1]),
+                                          ("execute-command", slots[1])])
+        done.set()
+        await task
+
+    async def test_with_a_call_at_work_in_every_terminal_there_is_none(self):
+        started = [await self._start("execute-command") for _ in range(64)]
+        with self.assertRaisesRegex(fastmcp.exceptions.ToolError, "every"):
+            await self._call("start-and-watch")
+        for task, done in started:
+            done.set()
+            await task
 
 
 class LaunchTest(unittest.TestCase):

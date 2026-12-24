@@ -14,8 +14,11 @@ systemd/tmux-mcp.service, on the Docker bridge address.
 
 Each client session gets a tmux-mcp process of its own, and with it its own
 numbered terminals. Subagents use the session of the agent that started
-them, so they share its terminals and each needs a slot of its own. The
-terminals are on a tmux server apart from the user's sessions. To watch:
+them, and all of a user's LibreChat chats use one session. So the server
+gives out the numbers: execute-command and start-and-watch without one open
+a new terminal. With 64 open, that closes the least recently used one with
+no call at work. The terminals are on a tmux server apart from the user's
+sessions. To watch:
   tmux -L mcp-headless attach
 A session ends when its client closes it or is idle for _IDLE seconds. Its
 terminals close when the next session starts.
@@ -29,9 +32,12 @@ token from the file TMUX_MCP_ENV_FILE names (stack/.env) and will not start
 without it.
 """
 
+import collections
 import os
 import pathlib
+import random
 import sys
+import types
 
 # The host's pylint lacks fastmcp; uv installs it for this script.
 import fastmcp  # pylint: disable=import-error
@@ -56,9 +62,10 @@ _OWN = ("BIND", "PORT", "TMUX_MCP_ENV_FILE", "VIRTUAL_ENV", "UV",
 # Long enough for a job that runs overnight. The library's default is 30
 # minutes; without a limit, clients that never close would add up.
 _IDLE = 12 * 3600
+# The tools that open a new terminal when the call names no slot.
+_STARTING = frozenset(("execute-command", "start-and-watch"))
 # The tools that open a terminal when its slot has none.
-_OPENING = frozenset(("execute-command", "send-keys", "run-in-repl",
-                      "start-and-watch"))
+_OPENING = _STARTING | {"send-keys", "run-in-repl"}
 # The rest of tmux-mcp's tools show things in the user's own window, which
 # there is none of here, or start a browser.
 _OFFERED = _OPENING | {"capture-pane", "pane-state", "watch-pane",
@@ -66,8 +73,10 @@ _OFFERED = _OPENING | {"capture-pane", "pane-state", "watch-pane",
 
 # In place of tmux-mcp's own, which speaks of the user's window.
 _SLOT = {"type": "integer", "minimum": 1, "maximum": 64,
-         "description": "The number of a terminal, which the user does not "
-                        "see. A command opens it when there is none."}
+         "description": "The number of your terminal, from the reply to the "
+                        "call that opened it."}
+_NEW_SLOT = {**_SLOT, "description": _SLOT["description"] + (
+    " Leave it out to open a new terminal.")}
 
 
 class _Client(proxy.StatefulProxyClient):
@@ -100,7 +109,12 @@ class _Client(proxy.StatefulProxyClient):
 
 
 class _Terminals(middleware.Middleware):
-    """Offer the tools that work without a window, and open no window."""
+    """Offer the tools that work without a window, and give out the slots."""
+
+    def __init__(self):
+        # For each session, the terminals in its open slots, the least
+        # recently used first. calls counts the calls at work in one.
+        self._sessions = collections.defaultdict(collections.OrderedDict)
 
     async def on_list_tools(self, context, call_next):
         """Return the offered tools, described as they work here."""
@@ -108,39 +122,85 @@ class _Terminals(middleware.Middleware):
         for tool in await call_next(context):
             if tool.name not in _OFFERED:
                 continue
+            starting = tool.name in _STARTING
             parameters = {**tool.parameters, "properties": {
-                name: _SLOT if name == "slot" else value
+                name: (_NEW_SLOT if starting else _SLOT)
+                if name == "slot" else value
                 for name, value in tool.parameters.get(
                     "properties", {}).items()
                 if name not in ("isolated", "window")}}
-            if tool.name == "close-pane":  # See on_call_tool.
-                parameters["required"] = ["slot"]
+            if not starting and "slot" in parameters["properties"]:
+                parameters["required"] = [
+                    *parameters.get("required", ()), "slot"]
             offered.append(tool.model_copy(
                 update={"parameters": parameters}))
         return offered
 
     async def on_call_tool(self, context, call_next):
-        """Make a new terminal an isolated one, in slot 1 unless told.
+        """Pass a call on to the caller's own terminal, or to a new one.
 
-        Raises ToolError for a tool that is not offered, and for close-pane
-        without a number: "all" would close other subagents' terminals too.
+        Raises ToolError for a tool that is not offered, for a slot that was
+        not given out, and when a call is at work in every slot.
         """
         name = context.message.name
         if name not in _OFFERED:
             raise fastmcp.exceptions.ToolError(f"no tool named {name}")
-        arguments = context.message.arguments or {}
-        if name == "close-pane" and not isinstance(
-                arguments.get("slot"), int):
+        if name == "list-slots":
+            return await call_next(context)
+        arguments = dict(context.message.arguments or {})
+        slots = self._sessions[context.fastmcp_context.session_id]
+        slot = arguments.get("slot")
+        reused = False
+        if slot is None and name in _STARTING:
+            slot, reused = self._free(slots)
+        elif (isinstance(slot, bool) or not isinstance(slot, int)
+              or slot not in slots):
             raise fastmcp.exceptions.ToolError(
-                "give the number of your own slot; close them one by one")
-        if name in _OPENING:
-            arguments = {**arguments, "isolated": True}
-            arguments.pop("window", None)  # Refused with isolated.
-            if arguments.get("slot") is None:
-                arguments["slot"] = 1
-            context = context.copy(message=context.message.model_copy(
-                update={"arguments": arguments}))
-        return await call_next(context)
+                f"slot {slot} is not a terminal of yours. To open one, call "
+                "execute-command or start-and-watch without a slot; the "
+                "reply has its number")
+        terminal = slots.setdefault(slot, types.SimpleNamespace(calls=0))
+        terminal.calls += 1
+        slots.move_to_end(slot)
+        try:
+            if reused:
+                await call_next(self._call(
+                    context, "close-pane", {"slot": slot}))
+            arguments["slot"] = slot
+            if name in _OPENING:
+                arguments["isolated"] = True
+                arguments.pop("window", None)  # Refused with isolated.
+            result = await call_next(self._call(context, name, arguments))
+        finally:
+            terminal.calls -= 1
+        # Another call may have closed it, and its slot been given out again.
+        if name == "close-pane" and slots.get(slot) is terminal:
+            del slots[slot]
+        return result
+
+    @staticmethod
+    def _call(context, name, arguments):
+        """Return the context of a call to another tool or slot."""
+        return context.copy(message=context.message.model_copy(
+            update={"name": name, "arguments": arguments}))
+
+    @staticmethod
+    def _free(slots):
+        """Return a slot for a new terminal, and whether one is open there.
+
+        With all in use it is the least recently used one without a call at
+        work; raises ToolError when there is none. A random number, so that
+        one from before a restart of the server is seldom another agent's.
+        """
+        unused = [slot for slot in range(1, _SLOT["maximum"] + 1)
+                  if slot not in slots]
+        if unused:
+            return random.choice(unused), False
+        for slot, terminal in slots.items():
+            if not terminal.calls:
+                return slot, True
+        raise fastmcp.exceptions.ToolError(
+            "a command is running in every terminal; try again later")
 
 
 class _Sessions:
@@ -182,10 +242,11 @@ def _server(token, command):
         instructions=(
             "Terminals on the user's computer that stay open between calls, "
             "up to 12 hours apart. The user does not see them. "
-            "A slot is a terminal's number, 1 unless you give one; "
-            "close-pane always needs it. Agents at work at the same time may "
-            "share the slots, so a subagent should pick a number from 2 to 64 "
-            "at random and keep to it. execute-command runs a command and "
+            "A slot is a terminal's number. execute-command and "
+            "start-and-watch open a new terminal when you give no slot, and "
+            "the reply has its number: give that number to go on in the same "
+            "terminal. list-slots also shows the terminals of other agents "
+            "at work; leave those alone. execute-command runs a command and "
             "waits for it; start-and-watch starts a server or a long job "
             "and returns when a pattern shows up; send-keys with literal "
             "false sends keys such as C-c. Close each of your slots with "
