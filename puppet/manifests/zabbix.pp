@@ -77,7 +77,7 @@ class my_zabbix {
       UserParameter=gpu.utilization.enc.min[*],nvidia-smi -q -d UTILIZATION -i $1 | grep -A 5  ENC | grep Min | tr -s ' ' | cut -d ' ' -f 4
       UserParameter=gpu.utilization.enc.max[*],nvidia-smi -q -d UTILIZATION -i $1 | grep -A 5  ENC | grep Max | tr -s ' ' | cut -d ' ' -f 4
       | EOT
-    require => Class['zabbix::agent'],
+    require => File['/etc/zabbix/zabbix_agentd.d'],
     notify  => Service['zabbix-agent'],
   }
 }
