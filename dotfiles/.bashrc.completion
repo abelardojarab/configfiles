@@ -129,5 +129,6 @@ if command -v fzf >/dev/null 2>&1; then
   }
   complete -o default -F _tmux_or_fzf tmux
   complete -F _tmux_or_fzf tm
-  unset _fd _bat
+  # _fd stays set: the _fzf_compgen functions read it at each completion.
+  unset _bat
 fi
