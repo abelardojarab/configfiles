@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntFunction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ClipContext;
@@ -23,7 +24,8 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 
 /**
  * Cuts a replay into shots: for each stretch of time it takes the player
- * who does most, and a camera move that keeps that player in view.
+ * who does most, and a camera move that keeps that player in view. When
+ * all are hidden, or nobody is there, it shows the city (Scenery).
  */
 final class Planner {
     /**
@@ -43,7 +45,7 @@ final class Planner {
         void to(int tick) throws Exception;
     }
 
-    private record Move(String name, double distance, double height,
+    record Move(String name, double distance, double height,
         double turn, double endDistance, double endHeight) { }
 
     // Distances and heights in blocks, turns in degrees over the shot.
@@ -61,7 +63,7 @@ final class Planner {
         new Move("overview", 34, 26, 50, 30, 22);
     /** ServerReplay's own player in a recording, whom nobody sees. */
     private static final String RECORDER = "-ChunkRecorder-";
-    private static final int STEP = 10;
+    static final int STEP = 10;
     private static final int LONGEST = 18 * 20;
     // the first ticks of a recording have no movement to show yet
     private static final int LEAD_IN = 40;
@@ -93,15 +95,30 @@ final class Planner {
         List<Shot> shots = new ArrayList<>();
         int count = Math.max(1, Math.ceilDiv(end - LEAD_IN, LONGEST));
         int length = (end - LEAD_IN) / count / STEP * STEP;
+        Scenery scenery = new Scenery(server, random);
         String last = null;
         for (int index = 0; index < count && length > 0; index++) {
             int start = LEAD_IN + index * length;
             List<String> stars = stars(start, start + length, last);
-            if (stars.isEmpty()) continue;
             seek.to(start);
             Shot[] shot = new Shot[1];
-            onServer(() -> shot[0] = shoot(stars, start, start + length));
-            last = shot[0].star();
+            boolean[] ofPlace = new boolean[1];
+            onServer(() -> {
+                shot[0] = shoot(stars, start, start + length);
+                if (shot[0] == null) {
+                    shot[0] = scenery.shoot(start, start + length);
+                    ofPlace[0] = shot[0] != null;
+                }
+                if (shot[0] == null && !stars.isEmpty()) {
+                    shot[0] = overview(stars.getFirst(), start,
+                        start + length);
+                }
+            });
+            if (ofPlace[0] && !stars.isEmpty()) {
+                Director.LOG.info("{} not in view", stars);
+            }
+            if (shot[0] == null) continue;
+            last = ofPlace[0] ? null : shot[0].star();
             shots.add(shot[0]);
         }
         return shots;
@@ -151,7 +168,7 @@ final class Planner {
                 scores.get(one))).toList();
     }
 
-    /** Returns the best shot of one of stars, which must not be empty. */
+    /** Returns the best shot of one of stars, null if none can be seen. */
     private Shot shoot(List<String> stars, int start, int end) {
         List<Move> moves = new ArrayList<>(MOVES);
         for (String star : stars) {
@@ -166,7 +183,8 @@ final class Planner {
                     double angle = side < 0 ? ahead + 180 * side
                         - move.turn() / 2
                         : (side + random.nextDouble()) * 360 / SIDES;
-                    List<Pose> poses = poses(star, move, angle, start, end);
+                    List<Pose> poses = poses(tick -> smooth(star, tick), move,
+                        angle, start, end);
                     double clear = clear(star, poses);
                     if (clear < most) continue;
                     most = clear;
@@ -176,14 +194,19 @@ final class Planner {
                 return new Shot(star, move.name(), start, end, best);
             }
         }
-        // indoors with no room for the camera: show the town around it
-        String star = stars.getFirst();
-        return new Shot(star, OVERVIEW.name(), start, end,
-            poses(star, OVERVIEW, random.nextInt(360), start, end));
+        return null;
     }
 
-    private List<Pose> poses(String star, Move move, double angle,
-            int start, int end) {
+    /** Returns a shot of the town around star, who is hidden indoors. */
+    private Shot overview(String star, int start, int end) {
+        return new Shot(star, OVERVIEW.name(), start, end,
+            poses(tick -> smooth(star, tick), OVERVIEW, random.nextInt(360),
+                start, end));
+    }
+
+    /** Returns the camera's way around target(tick), from angle on. */
+    static List<Pose> poses(IntFunction<Vec3> target, Move move,
+            double angle, int start, int end) {
         List<Pose> poses = new ArrayList<>();
         for (int tick = start; tick <= end; tick += STEP) {
             double done = (double) (tick - start) / (end - start);
@@ -193,10 +216,10 @@ final class Planner {
                 + (move.endDistance() - move.distance()) * eased;
             double up = move.height()
                 + (move.endHeight() - move.height()) * eased;
-            Vec3 target = smooth(star, tick);
-            Vec3 eye = target.add(Math.cos(turn) * away, up,
+            Vec3 middle = target.apply(tick);
+            Vec3 eye = middle.add(Math.cos(turn) * away, up,
                 Math.sin(turn) * away);
-            Vec3 look = target.subtract(eye);
+            Vec3 look = middle.subtract(eye);
             // Flashback turns the short way round past 180 degrees
             float yaw = (float) Math.toDegrees(Math.atan2(-look.x, look.z));
             float pitch = (float) -Math.toDegrees(
@@ -255,7 +278,7 @@ final class Planner {
     }
 
     /** Returns the first block or fluid on a line, or type MISS. */
-    private static BlockHitResult look(ServerLevel level, Vec3 from, Vec3 to) {
+    static BlockHitResult look(ServerLevel level, Vec3 from, Vec3 to) {
         return level.clip(new ClipContext(from, to, ClipContext.Block.VISUAL,
             ClipContext.Fluid.ANY, CollisionContext.empty()));
     }
