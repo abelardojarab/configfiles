@@ -1889,7 +1889,7 @@ services:
       # 2026-12-22: worldedit, which pastes .schem files, for buildings copied
       # from other worlds. It also runs on the server only and adds no blocks.
       # 2026-12-24: server-replay (and the Kotlin library it needs) records
-      # the city for the film on ubuntu07 (ubuntu07/minecraft-live/). It
+      # the city for the film on ubuntu05 (ubuntu05/minecraft-live/). It
       # runs on the server only and adds no blocks, so Bedrock players still
       # join. Its settings are stack/minecraft-live/server-replay.json, to be
       # copied to ~/containers/minecraft-java/config/server-replay/config.json.

@@ -1,0 +1,63 @@
+# The Minecraft city as a film in 2K (2560x1440), drawn on ubuntu05's
+# RTX 3050. The same film as ubuntu07/minecraft-live/, whose comments say how
+# it works; the renderer is built from that folder, here for ARM.
+#
+# nginx on the Super-Server shows it at /minecraft-live-2k/, behind the
+# login. At home, rtmp://ubuntu05/live works in VLC.
+#
+# Install, on ubuntu05:
+#   1. Copy this folder, ubuntu07/minecraft-live/mediamtx.yml and
+#      ubuntu07/minecraft-live/renderer/ to ~/containers/minecraft-live/.
+#   2. mkdir -p replays shots && docker compose up -d --build
+services:
+  renderer:
+    build: renderer
+    image: minecraft-live:local
+    restart: unless-stopped
+    init: true
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=all
+      - WIDTH=2560
+      - HEIGHT=1440
+      # the rate of cinema films
+      - FRAME_RATE=24
+      - BITRATE=16000000
+      - MEMORY=6G
+      # it cannot film all recordings: take the newest, for a short delay
+      - BACKLOG=1
+      # its case is hot: without rests the card gets 91 C, and its limit is 94
+      - WARM=80
+    cpus: 6
+    mem_limit: 12g
+    volumes:
+      # lighter than ubuntu07's, or this card falls behind
+      - type: bind
+        source: ./shader.txt
+        target: /game/shaderpacks/ComplementaryReimagined_r5.10.1.zip.txt
+        read_only: true
+      - ./replays:/replays
+      - ./shots:/shots
+
+  mediamtx:
+    image: bluenviron/mediamtx:1
+    container_name: minecraft-live-mediamtx
+    restart: unless-stopped
+    ports:
+      - "1935:1935"
+      - "8898:8888"
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+
+  streamer:
+    image: minecraft-live:local
+    container_name: minecraft-live-streamer
+    restart: unless-stopped
+    init: true
+    # so that it reaches mediamtx at 127.0.0.1, the only address that may send
+    network_mode: service:mediamtx
+    depends_on: [mediamtx, renderer]
+    command: ["python3", "/opt/minecraft/stream.py"]
+    volumes:
+      - ./shots:/shots

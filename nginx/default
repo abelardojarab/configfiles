@@ -176,6 +176,11 @@ upstream minecraft-live {
     server 100.82.253.45:8898;
 }
 
+# The same on ubuntu05 (ubuntu05/minecraft-live/), in 2K.
+upstream minecraft-live-2k {
+    server 100.119.2.56:8898;
+}
+
 upstream ingress-nginx {
     server 127.0.0.1:30080;
 }
@@ -846,6 +851,18 @@ server {
         proxy_pass http://minecraft-live/live/;
         # mediamtx's cookie check sends the browser on to /live/...
         proxy_redirect /live/ /minecraft-live/;
+    }
+
+    # The same film in 2K, from ubuntu05.
+    location = /minecraft-live-2k {
+        return 301 $scheme://$host/minecraft-live-2k/;
+    }
+    location /minecraft-live-2k/ {
+        auth_request     /outpost.goauthentik.io/auth/nginx;
+        error_page 401 = @goauthentik_proxy_signin;
+
+        proxy_pass http://minecraft-live-2k/live/;
+        proxy_redirect /live/ /minecraft-live-2k/;
     }
 
     # MinIO S3 API & Web Console
