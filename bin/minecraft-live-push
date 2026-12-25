@@ -4,11 +4,13 @@
 Run twice a minute by minecraft-live-push.timer. It has ServerReplay record
 the player to follow outside the city, which is recorded all the time, and
 moves the finished recordings to ubuntu07.
+It also sends the places worth a tour.
 """
 import json
 import pathlib
 import re
 import subprocess
+import tempfile
 import time
 
 _HOME = pathlib.Path.home()
@@ -91,6 +93,22 @@ def _finished(folder, pattern):
                   key=lambda path: path.name)
 
 
+def _tour(places, mine_line):
+    """Returns {name: [x, y, z]} of the places worth a tour.
+
+    Those that the town's signs or an AI added are left out: they are doors
+    and corners, not buildings. The stations of the mine's train are added.
+
+    Raises KeyError, TypeError or AttributeError when these are not as the
+    bots write them.
+    """
+    shown = {name: [place[axis] for axis in "xyz"]
+             for name, place in places.items() if "source" not in place}
+    for station in mine_line["stations"]:
+        shown[station["name"]] = station["platform"]
+    return shown
+
+
 def send(paths, *options):
     """Copies files to _TARGET. Raises CalledProcessError."""
     subprocess.run(
@@ -127,6 +145,19 @@ def main():
         city = []
     if not away + city:
         return
+    try:
+        config = json.loads((_BOTS / "config/behaviors.json").read_text())
+        places = json.loads((_BOTS / "places.json").read_text())
+        shown = json.dumps(_tour(places, config["mineLine"]))
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError) as error:
+        # the renderer still has the places of the last time
+        print(f"no new places: {error!r}", flush=True)
+    else:
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder, "places.json")
+            path.write_text(shown)
+            send([path])
     send(away + city, "--remove-source-files")
 
 

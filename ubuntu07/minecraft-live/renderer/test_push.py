@@ -88,10 +88,17 @@ class RoundTest(unittest.TestCase):
         self.root = pathlib.Path(folder.name)
         self.write("area.json",
                    json.dumps({"chunks": [{"name": "nether"}, AREA]}))
+        self.write("config/behaviors.json", json.dumps(
+            {"mineLine": {"stations": [{"name": "mine",
+                                        "platform": [1, 2, 3]}]}}))
+        self.write("places.json", json.dumps({
+            "castle": {"x": 4, "y": 5, "z": 6},
+            "a door": {"x": 7, "y": 8, "z": 9, "source": "sign"}}))
         self.write("config/npcs.json", '{"npcs": [{"name": "Qwen"}]}')
         self.city = self.write("chunks/city/1.zip")
         self.write("chunks/city/2.zip", age=0)
         self.sent, self.commands = [], []
+        self.places = None
 
     def write(self, name, text="", age=60):
         path = self.root / name
@@ -104,8 +111,11 @@ class RoundTest(unittest.TestCase):
     def round(self, where, now):
         def send(paths, *options):
             self.assertTrue(paths)
-            self.assertEqual(options, ("--remove-source-files",))
+            self.assertEqual("--remove-source-files" in options,
+                             paths[0].suffix == ".zip")
             self.sent += [path.name for path in paths]
+            if paths[0].name == "places.json":
+                self.places = json.loads(paths[0].read_text())
         with mock.patch.multiple(
                 push, _AREA=self.root / "area.json", _BOTS=self.root,
                 _RECORDINGS=self.root, players=lambda: where,
@@ -113,10 +123,28 @@ class RoundTest(unittest.TestCase):
                 command=self.commands.append), mock.patch("builtins.print"):
             push.main()
 
-    def test_the_city_is_sent(self):
+    def test_the_city_is_sent_with_the_places(self):
+        self.round({"Abe": CITY}, None)
+        self.assertEqual(self.sent, ["places.json", "1.zip"])
+        self.assertEqual(self.places, {"castle": [4, 5, 6],
+                                       "mine": [1, 2, 3]})
+        self.assertEqual(self.commands, [])
+
+    def test_the_film_goes_on_without_the_files_of_the_bots(self):
+        for text in ("{", "{}", '{"mineLine": null}', "[]", None):
+            with self.subTest(text=text):
+                self.sent.clear()
+                if text:
+                    self.write("config/behaviors.json", text)
+                else:
+                    (self.root / "config/behaviors.json").unlink()
+                self.round({"Abe": CITY}, None)
+                self.assertEqual(self.sent, ["1.zip"])
+        self.sent.clear()
+        self.setUp()
+        self.write("places.json", "[]")
         self.round({"Abe": CITY}, None)
         self.assertEqual(self.sent, ["1.zip"])
-        self.assertEqual(self.commands, [])
 
     def test_nothing_is_sent_when_nothing_is_ready(self):
         self.city.unlink()
