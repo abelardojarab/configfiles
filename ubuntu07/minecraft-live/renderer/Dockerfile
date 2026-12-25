@@ -2,31 +2,47 @@
 # stands in for the monitor and VirtualGL draws on the GPU.
 FROM eclipse-temurin:25-jdk-noble AS java
 
-FROM ubuntu:24.04
+# Flashback's menu, Dear ImGui with Java bindings, exists for x86 only. Its
+# source is imgui-java 1.90.0 in another package: build that for ARM.
+FROM eclipse-temurin:25-jdk-noble AS native-arm64
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl ffmpeg kmod libegl1 libgl1 libglu1-mesa \
-      libglvnd0 libglx0 libopengl0 libxcursor1 libxi6 libxinerama1 \
-      libxkbcommon0 libxrandr2 libxtst6 libxv1 libxxf86vm1 python3 \
-      unzip xauth xvfb xz-utils zstd \
-    && rm -rf /var/lib/apt/lists/*
-COPY --from=java /opt/java/openjdk /opt/java
+      g++ git libfreetype-dev python3
+COPY imgui /imgui
+RUN sh /imgui/build.sh
 
-# ubuntu07's driver was installed without its OpenGL and encoder libraries.
-# This must be the version of the host's driver (nvidia-smi shows it).
+# On x86 the driver on ubuntu07 was installed without its OpenGL and encoder
+# libraries. This must be the version of the host's driver (nvidia-smi shows
+# it).
+FROM ubuntu:24.04 AS native-amd64
 ARG NVIDIA_DRIVER=575.57.08
-RUN site=https://us.download.nvidia.com/XFree86/Linux-x86_64 \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl kmod xz-utils zstd \
+    && site=https://us.download.nvidia.com/XFree86/Linux-x86_64 \
     && file="NVIDIA-Linux-x86_64-$NVIDIA_DRIVER.run" \
     && curl -fsSL -o /tmp/driver.run "$site/$NVIDIA_DRIVER/$file" \
     && sh /tmp/driver.run --extract-only --target /tmp/driver \
-    && mkdir -p /opt/nvidia /usr/share/glvnd/egl_vendor.d \
-    && cp /tmp/driver/lib*.so."$NVIDIA_DRIVER" /opt/nvidia/ \
-    && cp /tmp/driver/10_nvidia.json /usr/share/glvnd/egl_vendor.d/ \
-    && ldconfig -n /opt/nvidia \
-    && rm -rf /tmp/driver /tmp/driver.run
+    && mkdir -p /out/opt/nvidia /out/usr/share/glvnd/egl_vendor.d \
+    && cp /tmp/driver/lib*.so."$NVIDIA_DRIVER" /out/opt/nvidia/ \
+    && cp /tmp/driver/10_nvidia.json /out/usr/share/glvnd/egl_vendor.d/ \
+    && ldconfig -n /out/opt/nvidia
+
+FROM native-$TARGETARCH AS native
+
+FROM ubuntu:24.04
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl ffmpeg libegl1 libfreetype6 libgl1 libglu1-mesa \
+      libglvnd0 libglx0 libopengl0 libxcursor1 libxi6 libxinerama1 \
+      libxkbcommon0 libxrandr2 libxtst6 libxv1 libxxf86vm1 python3 \
+      unzip xauth xvfb \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=java /opt/java/openjdk /opt/java
+
+COPY --from=native /out /
 
 ARG VIRTUALGL=3.1.3
 RUN site=https://github.com/VirtualGL/virtualgl/releases/download \
-    && file="virtualgl_${VIRTUALGL}_amd64.deb" \
+    && file="virtualgl_${VIRTUALGL}_$TARGETARCH.deb" \
     && curl -fsSL -o /tmp/virtualgl.deb "$site/$VIRTUALGL/$file" \
     && apt-get update && apt-get install -y /tmp/virtualgl.deb \
     && rm -rf /tmp/virtualgl.deb /var/lib/apt/lists/*

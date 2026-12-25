@@ -120,8 +120,11 @@ class InstallTest(unittest.TestCase):
             with self.subTest(files=files), self.assertRaises(ValueError):
                 self.soften(("first.glsl", ""), *files)
 
-    def build(self, root):
-        """Runs main(root) on a network that is not real."""
+    def build(self, root, arm=False):
+        """Runs main(root) on a machine and a network that are not real.
+
+        Returns the urls fetched.
+        """
         jar = {"url": "x86.jar", "path": "x86.jar", "sha1": ""}
         answers = {
             install.MANIFEST: {"versions": [
@@ -132,12 +135,13 @@ class InstallTest(unittest.TestCase):
                           "downloads": {"artifact": jar}}
                          for kind in ("", ":natives-linux")]},
             "index": {"objects": {}}}
-        natives = io.BytesIO()
+        fetched, natives = [], io.BytesIO()
         with zipfile.ZipFile(natives, "w") as pack:
             for path in ("org/bytedeco/", "org/bytedeco/a.so", "META-INF/a"):
                 pack.writestr(path, "")
 
         def fetch(url):
+            fetched.append(url)
             if url.startswith(install.FABRIC):
                 return b'{"libraries": []}'
             answer = answers.get(url)
@@ -151,14 +155,58 @@ class InstallTest(unittest.TestCase):
             path.write_bytes(natives.getvalue())
             return path
         with mock.patch.multiple(
-                install, fetch=fetch, modrinth=modrinth, _soften=mock.Mock()):
+                install, fetch=fetch, modrinth=modrinth, _soften=mock.Mock(),
+                _ARM=arm):
             install.main(root)
+        return fetched
 
     def test_the_resource_packs(self):
         with tempfile.TemporaryDirectory() as folder:
             self.build(pathlib.Path(folder))
             self.assertEqual(os.listdir(folder + "/resourcepacks"),
                              ["fresh-animations.jar"])
+
+    def native_code(self, arm):
+        """Runs build() and returns what it does about native code.
+
+        That is the urls fetched, the names in Flashback's jar and the paths
+        in the classpath.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            fetched = self.build(root, arm)
+            with zipfile.ZipFile(root / "mods/flashback.jar") as mod:
+                return (fetched, mod.namelist(),
+                        (root / "classpath").read_text().split(":"))
+
+    def test_native_code_for_x86(self):
+        fetched, inside, classpath = self.native_code(arm=False)
+        self.assertEqual(fetched.count("x86.jar"), 3)
+        self.assertEqual(inside, ["org/bytedeco/", "org/bytedeco/a.so",
+                                  "META-INF/a"])
+        self.assertEqual(len(classpath), 3)
+
+    def test_native_code_for_arm(self):
+        with mock.patch("warnings.warn"):  # the same name twice in a zip
+            fetched, inside, classpath = self.native_code(arm=True)
+        lwjgl = "org/lwjgl/lwjgl/3.4.1/lwjgl-3.4.1-natives-linux-arm64.jar"
+        self.assertEqual(fetched.count("x86.jar"), 2)
+        self.assertIn(f"{install._MAVEN}/{lwjgl}", fetched)
+        self.assertEqual(len(classpath), 3)
+        self.assertTrue(classpath[2].endswith(lwjgl))
+        for name in ("javacpp/1.5.14/javacpp-1.5.14",
+                     "ffmpeg/8.0.1-1.5.13/ffmpeg-8.0.1-1.5.13"):
+            self.assertIn(f"{install._MAVEN}/org/bytedeco/{name}"
+                          "-linux-arm64.jar", fetched)
+        self.assertEqual(inside.count("org/bytedeco/a.so"), 3)
+        self.assertEqual(inside.count("META-INF/a"), 1)
+        self.assertEqual(inside.count("org/bytedeco/"), 1)
+
+    def test_the_arm_build_of_mojangs_own_version(self):
+        _, path = install._arm_natives(
+            "org.lwjgl:lwjgl-freetype:3.4.1-mojang-2.15.0.3:natives-linux")
+        self.assertTrue(path.endswith(
+            "/3.4.1/lwjgl-freetype-3.4.1-natives-linux-arm64.jar"))
 
     def test_a_file_without_a_digest_is_saved(self):
         with tempfile.TemporaryDirectory() as folder, \

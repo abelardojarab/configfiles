@@ -5,8 +5,11 @@ mods/, shaderpacks/, resourcepacks/, classpath and asset_index.
 """
 import concurrent.futures
 import hashlib
+import io
 import json
 import pathlib
+import platform
+import re
 import sys
 import urllib.parse
 import urllib.request
@@ -39,6 +42,13 @@ SHADERS = {"complementary-reimagined": "r5.10.1"}
 _BLUR_FILE = "shaders/program/composite3.glsl"
 _BLUR = "clamp(abs(lViewPos0 * 0.005 - pow2(vsBrightness)), 0.0, 0.1)"
 _LENS = "pow2(min(1.0, 0.06 / max(pow2(vsBrightness), 0.001)))"
+# Mojang and Flashback bring native code for x86 only. On ARM it comes from
+# LWJGL's and JavaCV's own builds.
+_ARM = platform.machine() == "aarch64"
+# Flashback has ffmpeg 8.1.2, whose NVENC needs driver 610. That of 8.0.1
+# needs 570, and ubuntu05 has 595.
+_JAVACV_NATIVES = ("javacpp:1.5.14", "ffmpeg:8.0.1-1.5.13")
+_MAVEN = "https://repo1.maven.org/maven2"
 MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 FABRIC = "https://meta.fabricmc.net/v2/versions/loader"
 MODRINTH = "https://api.modrinth.com/v2/project"
@@ -93,6 +103,36 @@ def maven_path(name):
     group, artifact, version = name.split(":")
     return (f"{group.replace('.', '/')}/{artifact}/{version}/"
             f"{artifact}-{version}.jar")
+
+
+def _arm_natives(name):
+    """Returns (url, path) of LWJGL's ARM build of a library for x86.
+
+    name is Mojang's, as in org.lwjgl:lwjgl-glfw:3.4.1:natives-linux.
+    """
+    _, artifact, version, _ = name.split(":")
+    # Mojang has a version of its own of one: 3.4.1-mojang-2.15.0.3
+    version = re.match(r"[\d.]+", version)[0]
+    path = (f"org/lwjgl/{artifact}/{version}/"
+            f"{artifact}-{version}-natives-linux-arm64.jar")
+    return f"{_MAVEN}/{path}", path
+
+
+def _add_arm_natives(jar):
+    """Adds JavaCV's native code for ARM to Flashback's jar.
+
+    Raises what fetch raises.
+    """
+    with zipfile.ZipFile(jar, "a", zipfile.ZIP_DEFLATED) as mod:
+        for name in _JAVACV_NATIVES:
+            artifact, version = name.split(":")
+            url = (f"{_MAVEN}/org/bytedeco/{artifact}/{version}/"
+                   f"{artifact}-{version}-linux-arm64.jar")
+            with zipfile.ZipFile(io.BytesIO(fetch(url))) as pack:
+                for path in pack.namelist():
+                    if path.endswith("/") or not path.startswith("org/"):
+                        continue
+                    mod.writestr(path, pack.read(path))
 
 
 def modrinth(project, version, folder):
@@ -157,6 +197,11 @@ def main(root):
         if library["name"].rsplit(":", 1)[0] in loader_names:
             continue
         jar = library["downloads"]["artifact"]
+        if _ARM and re.fullmatch(r"org\.lwjgl:.*:natives-linux",
+                                 library["name"]):
+            url, path = _arm_natives(library["name"])
+            files.append((url, libraries / path, None, None))
+            continue
         files.append((jar["url"], libraries / jar["path"], "sha1",
                       jar["sha1"]))
     for library in profile["libraries"]:
@@ -176,7 +221,9 @@ def main(root):
         for done in [pool.submit(save, *each) for each in files]:
             done.result()
     for project, version in MODS.items():
-        modrinth(project, version, root / "mods")
+        jar = modrinth(project, version, root / "mods")
+        if _ARM and project == "flashback":
+            _add_arm_natives(jar)
     for project, version in SHADERS.items():
         _soften(modrinth(project, version, root / "shaderpacks"))
     for project, version in _RESOURCE_PACKS.items():
