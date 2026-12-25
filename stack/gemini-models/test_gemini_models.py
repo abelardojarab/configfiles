@@ -57,6 +57,7 @@ class FindUsesTest(unittest.TestCase):
     def test_skips_labels_paths_and_other_words(self):
         for text in ("name: 'gemini-4-neon-xhigh-mcp'",
                      '"usage_id": "copilot-gemini-4-hydrogen"',
+                     '  "active_profile": "gemini-4-neon-xhigh"',
                      "profiles/gemini-4-neon.json", "gemini-worker"):
             with self.subTest(text=text):
                 self.assertEqual(_names(text), [])

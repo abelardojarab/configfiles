@@ -46,6 +46,8 @@ _PLACES = (
     (_LITELLM, "docker restart litellm-claude-proxy"),
     ("containers/librechat/librechat.yaml", "docker restart librechat"),
     (".hermes/config.yaml", "docker restart hermes"),
+    ("openhands:/home/openhands/.openhands/settings.json",
+     "docker restart openhands"),
     ("openhands:/home/openhands/.openhands/profiles/*.json", ""),
     ("openhands:/home/openhands/.openhands/worker-profiles/*.json", ""),
     ("containers/ai-bots/config/npcs.json",
@@ -75,6 +77,8 @@ _PLACES = (
 _MODEL = re.compile(r"(?:copilot/)?gemini-(?:\d|helium|nano)(?:[\w.-]*\w)?")
 _NAME = re.compile(rf"(?<![\w./-])(?:openai/)?({_MODEL.pattern})")
 _ROUTE = re.compile(r"^( *)- model_name:.*\n(?:(?:\1 .*)?\n)*", re.MULTILINE)
+# OpenHands' active profile is a file name in profiles/, not a model.
+_PROFILE = re.compile(r'"active_profile": *"$')
 _COMMENT = re.compile(r"(?:^|\s)#")
 _EFFORT = re.compile(r"-(?:xhigh|high|medium|low|tiered|default)$")
 
@@ -109,6 +113,8 @@ def find_uses(text):
         if not is_model(name):
             continue
         line_start = text.rfind("\n", 0, match.start()) + 1
+        if _PROFILE.search(text[line_start:match.start()]):
+            continue
         if not name.startswith("copilot/") and any(
                 start <= match.start() < end for start, end in copilot_routes):
             name = "copilot/" + name
