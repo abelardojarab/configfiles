@@ -1,16 +1,134 @@
-#!/bin/sh
-# Moves the finished recordings of the Minecraft city to ubuntu07, which
-# films them (ubuntu07/minecraft-live/). Run by minecraft-live-push.timer.
-set -eu
-recordings="$HOME/containers/minecraft-java/recordings/chunks/city"
-target=ubuntu07:containers/minecraft-live/replays/
+#!/usr/bin/python3
+"""Feeds the Minecraft film on ubuntu07 (ubuntu07/minecraft-live/).
 
-cd "$recordings"
-# ServerReplay writes a .zip under its final name: one untouched for a few
+Run twice a minute by minecraft-live-push.timer. It has ServerReplay record
+the player to follow outside the city, which is recorded all the time, and
+moves the finished recordings to ubuntu07.
+"""
+import json
+import pathlib
+import re
+import subprocess
+import time
+
+_HOME = pathlib.Path.home()
+_RECORDINGS = _HOME / "containers/minecraft-java/recordings"
+_BOTS = _HOME / "containers/ai-bots"
+_AREA = (_HOME / "workspace/configfiles/stack/minecraft-live"
+        / "server-replay.json")
+_TARGET = "ubuntu07:containers/minecraft-live/replays/"
+# the player of the Minecraft MCP, no person either
+_MCP_BOT = "BotBuilder"
+_OVERWORLD = "minecraft:overworld"
+# ServerReplay writes a .zip under its final name: one untouched for so many
 # seconds is complete.
-finished=$(find . -maxdepth 1 -name '*.zip' -not -newermt '-10 seconds')
-[ -n "$finished" ] || exit 0
-printf '%s\n' "$finished" |
-  rsync --archive --files-from=- --remove-source-files \
-    --timeout=60 -e 'ssh -o BatchMode=yes -o ConnectTimeout=10' \
-    . "$target"
+_SETTLED = 10
+_NUMBER = r"(-?[\d.]+(?:E-?\d+)?)d"
+
+
+def command(line):
+    """Returns the Minecraft server's answer to a console command.
+
+    Raises CalledProcessError or TimeoutExpired when it does not answer.
+    """
+    reply = subprocess.run(
+        ["docker", "exec", "minecraft-java", "rcon-cli", *line.split()],
+        check=True, capture_output=True, text=True, timeout=20).stdout
+    return re.sub(r"\x1b\[[0-9;]*m", "", reply)
+
+
+def players():
+    """Returns {name: (x, z)} of the players in the overworld.
+
+    Raises what command raises.
+    """
+    found = {}
+    names = command("list").partition("online:")[2]
+    for name in filter(None, re.split(r"[,\s]+", names)):
+        if _OVERWORLD not in command(f"data get entity {name} Dimension"):
+            continue
+        at = re.search(rf"\[{_NUMBER}, {_NUMBER}, {_NUMBER}\]",
+                       command(f"data get entity {name} Pos"))
+        if at:  # else the player has just left
+            found[name] = (float(at[1]), float(at[3]))
+    return found
+
+
+def inside(at, area):
+    """Returns whether at, (x, z), is in area, a chunk box of ServerReplay."""
+    return all(area[f"from_{axis}"] <= value // 16 <= area[f"to_{axis}"]
+               for axis, value in zip("xz", at))
+
+
+def choose(where, area, bots, now=None):
+    """Returns the player to follow, or None: the film stays in the city.
+
+    where is what players() returns, bots the names that are no people, now
+    the one followed so far, who is kept if as good as any. People come
+    before bots, and a bot is only followed when no person is in the city.
+    """
+    outside = {name for name, at in where.items() if not inside(at, area)}
+    people = set(where) - bots
+    away = outside & people or (set() if people else outside)
+    return now if now in away else min(away, default=None)
+
+
+def followed():
+    """Returns the player whom ServerReplay records, or None.
+
+    Raises what command raises.
+    """
+    status = command("replay status").partition("Chunks")[0]
+    match = re.search(r"\[name = (\w+)", status)
+    return match and match[1]
+
+
+def _finished(folder, pattern):
+    """Returns the complete recordings in folder, the oldest first."""
+    before = time.time() - _SETTLED
+    return sorted((path for path in folder.glob(pattern)
+                   if path.stat().st_mtime < before),
+                  key=lambda path: path.name)
+
+
+def send(paths, *options):
+    """Copies files to _TARGET. Raises CalledProcessError."""
+    subprocess.run(
+        ["rsync", "--archive", "--timeout=60", *options, "-e",
+         "ssh -o BatchMode=yes -o ConnectTimeout=10",
+         "--", *map(str, paths), _TARGET], check=True)
+
+
+def main():
+    """Does one round.
+
+    Raises what command and send raise, and OSError, ValueError or KeyError
+    when a file is missing or wrong.
+    """
+    areas = {chunk["name"]: chunk
+             for chunk in json.loads(_AREA.read_text())["chunks"]}
+    area = areas["city"]
+    npcs = json.loads((_BOTS / "config/npcs.json").read_text())["npcs"]
+    bots = {npc["name"] for npc in npcs} | {_MCP_BOT}
+    now = followed()
+    star = choose(players(), area, bots, now)
+    if star != now:
+        if now:
+            command(f"replay stop players {now}")
+        if star:
+            command(f"replay start players {star}")
+        print(f"following {star}", flush=True)
+    away = _finished(_RECORDINGS / "players", "*/*.zip")
+    city = _finished(_RECORDINGS / "chunks/city", "*.zip")
+    if now or star or away:
+        # the film goes with the star: the city would only delay it
+        for path in city:
+            path.unlink()
+        city = []
+    if not away + city:
+        return
+    send(away + city, "--remove-source-files")
+
+
+if __name__ == "__main__":
+    main()

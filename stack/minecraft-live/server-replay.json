@@ -21,7 +21,7 @@
     {
       "name": "city",
       "dimension": "minecraft:overworld",
-      "from_x": -14,
+      "from_x": -18,
       "from_z": -4,
       "to_x": 8,
       "to_z": 14
