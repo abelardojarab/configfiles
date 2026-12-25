@@ -13,6 +13,9 @@ import java.util.concurrent.TimeUnit;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.BaseRailBlock;
+import net.minecraft.world.level.block.BaseTorchBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -50,7 +53,10 @@ final class Planner {
         new Move("push in", 10, 4, 15, 4, 1),
         new Move("crane down", 13, 10, 30, 5, 1.5),
         new Move("pull back", 4, 0.8, -20, 9, 4),
-        new Move("close up", 3, 0.4, 30, 2.6, 0.3));
+        new Move("close up", 3, 0.4, 30, 2.6, 0.3),
+        // these turn little: a tunnel leaves room before and behind only
+        new Move("over the shoulder", 2.6, 0.7, 12, 2.4, 0.5),
+        new Move("walk along", 3.6, 0.3, 0, 3.6, 0.3));
     private static final Move OVERVIEW =
         new Move("overview", 34, 26, 50, 30, 22);
     /** ServerReplay's own player in a recording, whom nobody sees. */
@@ -151,11 +157,15 @@ final class Planner {
         for (String star : stars) {
             // any move will do that keeps the star in view
             Collections.shuffle(moves, random);
+            double ahead = heading(star, start, end);
             for (Move move : moves) {
                 List<Pose> best = null;
                 double most = CLEAR;
-                for (int side = 0; side < SIDES; side++) {
-                    double angle = (side + random.nextDouble()) * 360 / SIDES;
+                for (int side = -2; side < SIDES; side++) {
+                    // a tunnel has room right before or behind the star only
+                    double angle = side < 0 ? ahead + 180 * side
+                        - move.turn() / 2
+                        : (side + random.nextDouble()) * 360 / SIDES;
                     List<Pose> poses = poses(star, move, angle, start, end);
                     double clear = clear(star, poses);
                     if (clear < most) continue;
@@ -227,9 +237,18 @@ final class Planner {
         return (double) seen / poses.size();
     }
 
+    /** Returns the angle, for poses(), of star's way from start to end. */
+    private double heading(String star, int start, int end) {
+        Vec3 way = smooth(star, end).subtract(smooth(star, start));
+        return Math.toDegrees(Math.atan2(way.z, way.x));
+    }
+
     /** Returns whether eye is in the open and sees head and neck. */
     private static boolean sees(ServerLevel level, Vec3 eye, Vec3 head) {
-        return level.getBlockState(BlockPos.containing(eye)).isAir()
+        BlockState at = level.getBlockState(BlockPos.containing(eye));
+        // a mine's tunnel is full of torches and rails
+        return (at.isAir() || at.getBlock() instanceof BaseTorchBlock
+                || at.getBlock() instanceof BaseRailBlock)
             && look(level, eye, head).getType() == HitResult.Type.MISS
             && look(level, eye, head.subtract(0, 0.35, 0)).getType()
                 == HitResult.Type.MISS;
