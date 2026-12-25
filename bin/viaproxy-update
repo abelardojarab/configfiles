@@ -1,0 +1,153 @@
+#!/bin/bash
+# Keeps ViaProxy on its latest GitHub release, run hourly by
+# systemd/viaproxy-update.timer. Geyser updates itself (geyser-update), and
+# a ViaProxy that does not know Geyser's Java version refuses every Bedrock
+# player ("Your client version is not supported by ViaProxy!").
+#
+# A new release is first tried in a container of its own, with the live
+# one's image, command and settings: only when the Minecraft server answers
+# through it, it goes live. If it does not answer there, the previous jar
+# and settings come back. A release that failed is recorded in
+# .viaproxy-version.bad; delete that file to retry. Nothing is done while
+# ViaProxy is stopped, the server does not answer or a Bedrock player is
+# online. The service appends the output to update.log in that folder.
+set -euo pipefail
+DIR=$HOME/containers/viaproxy
+API=https://api.github.com/repos/ViaVersion/ViaProxy/releases/latest
+STAMP=$DIR/.viaproxy-version   # the release running now
+BAD=$DIR/.viaproxy-version.bad # a release that failed
+PREV=$DIR/previous             # the jar and settings before the update
+PORT=25568
+TRIAL_PORT=25569
+
+log() { echo "$(date -Is) $*"; }
+
+# Whether the Minecraft server answers a status request through the
+# ViaProxy on port $1. ViaProxy's own refusals carry its name.
+answers() {
+    local reply
+    # a handshake of protocol 775 (Java 26.1, the bots') and the request
+    # shellcheck disable=SC2016 # the inner bash expands $1
+    reply=$(timeout 4 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1"
+        printf "\x10\x00\x87\x06\x09127.0.0.1\x63\xe0\x01\x01\x00" >&3
+        cat <&3' _ "$1" 2>/dev/null | tr -d '\0' || true)
+    grep -q '"players"' <<<"$reply" && ! grep -q ViaProxy <<<"$reply"
+}
+
+# Waits up to about a minute and a half until port $1 answers.
+comes_up() {
+    for _ in $(seq 15); do
+        sleep 2
+        ! answers "$1" || return 0
+    done
+    return 1
+}
+
+# Prints the local ports of the connections from this host to ViaProxy.
+# Geyser is on the host's network, the bots are not.
+bedrock() {
+    ss -Htn state established "( dport = :$PORT )" | awk '{print $3}' | sort
+}
+
+# Whether a Bedrock player is online: Geyser's status requests are over
+# within a second, a player's connection stays. Stops the update when the
+# connections cannot be listed.
+player_online() {
+    local before after
+    if ! { before=$(bedrock) && sleep 3 && after=$(bedrock); }; then
+        log "cannot list the connections to ViaProxy; not updating it"
+        exit 1
+    fi
+    [[ -n $(comm -12 <(echo "$before") <(echo "$after") | tr -d '\n') ]]
+}
+
+# One run at a time: a second one would remove the first one's trial.
+exec 9>"$DIR/.update.lock"
+flock -n 9 || exit 0
+
+INFO=$(curl -sfL --max-time 20 "$API") || { log "API unreachable"; exit 0; }
+IFS=$'\t' read -r VERSION SHA URL < <(jq -r '.tag_name as $tag | .assets[]
+    | select(.name == "ViaProxy-\($tag | ltrimstr("v")).jar")
+    | [$tag, (.digest // "" | ltrimstr("sha256:")), .browser_download_url]
+    | @tsv' <<<"$INFO") || true
+if ! [[ ${VERSION:-} =~ ^v[0-9.]+$ && ${SHA:-} =~ ^[0-9a-f]{64}$ \
+        && ${URL:-} == https://* ]]; then
+    log "cannot read the API's reply; has its format changed?"
+    exit 1
+fi
+[[ "$(cat "$STAMP" 2>/dev/null)" != "$VERSION" ]] || exit 0
+if [[ "$(cat "$BAD" 2>/dev/null)" == "$VERSION" ]]; then
+    log "skipping $VERSION: it failed before (delete $BAD to retry)"
+    exit 0
+fi
+if ! answers "$PORT"; then
+    log "no answer through the running ViaProxy; not updating it to $VERSION"
+    exit 0
+fi
+if player_online; then
+    log "a Bedrock player is online; $VERSION waits"
+    exit 0
+fi
+
+TMP=$(mktemp -d "$DIR/.trial.XXXX")
+trap 'docker rm -f viaproxy-trial >/dev/null 2>&1 || true; rm -rf "$TMP"' EXIT
+if ! curl -sfL --max-time 300 -o "$TMP/ViaProxy.jar" "$URL"; then
+    log "could not download $VERSION"
+    exit 1
+fi
+if ! echo "$SHA  $TMP/ViaProxy.jar" | sha256sum -c --quiet; then
+    log "checksum mismatch for $VERSION"
+    exit 1
+fi
+chmod 755 "$TMP"
+chmod 664 "$TMP/ViaProxy.jar"
+cp -p "$DIR"/*.yml "$TMP/"
+
+LIVE=$(docker inspect viaproxy)
+mapfile -t COMMAND < <(jq -r '.[0].Config.Cmd[]' <<<"$LIVE")
+if ((${#COMMAND[@]} == 0)); then
+    log "cannot read the running ViaProxy's command; not updating it"
+    exit 1
+fi
+docker rm -f viaproxy-trial >/dev/null 2>&1 || true
+docker run -d --name viaproxy-trial -e HOME=/vp -w /vp -v "$TMP:/vp" \
+    --user "$(jq -r '.[0].Config.User' <<<"$LIVE")" \
+    --network "$(jq -r '.[0].HostConfig.NetworkMode' <<<"$LIVE")" \
+    -p "127.0.0.1:$TRIAL_PORT:$PORT" \
+    "$(jq -r '.[0].Config.Image' <<<"$LIVE")" "${COMMAND[@]}" >/dev/null
+if ! comes_up "$TRIAL_PORT"; then
+    if ! answers "$PORT"; then
+        log "the server went away during the trial of $VERSION"
+        exit 0
+    fi
+    echo "$VERSION" >"$BAD"
+    log "$VERSION failed its trial; the running ViaProxy was not touched:"
+    docker logs viaproxy-trial 2>&1 | tail -n 15
+    exit 1
+fi
+docker rm -f viaproxy-trial >/dev/null
+if player_online; then
+    log "a Bedrock player joined during the trial; $VERSION waits"
+    exit 0
+fi
+
+rm -rf "$PREV"
+mkdir -p "$PREV"
+cp -p "$DIR/ViaProxy.jar" "$DIR"/*.yml "$PREV/"
+mv "$TMP/ViaProxy.jar" "$DIR/ViaProxy.jar"
+if docker restart viaproxy >/dev/null && comes_up "$PORT"; then
+    echo "$VERSION" >"$STAMP"
+    log "ViaProxy updated to $VERSION"
+    exit 0
+fi
+
+docker stop viaproxy >/dev/null || true
+cp -p "$PREV"/* "$DIR/"
+if docker start viaproxy >/dev/null && comes_up "$PORT"; then
+    echo "$VERSION" >"$BAD"
+    log "$VERSION does not answer; rolled back, the previous one is up"
+else
+    # perhaps the server is down: the release gets another chance
+    log "$VERSION does not answer, and neither does the previous one"
+fi
+exit 1

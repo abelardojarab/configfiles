@@ -1,0 +1,12 @@
+[Unit]
+Description=Hourly check for a new ViaProxy release
+
+[Timer]
+# Hourly like Geyser's: players may be locked out until both are new. A
+# check with no new release does nothing.
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Update ViaProxy to its latest release
+Documentation=file:%h/workspace/configfiles/bin/viaproxy-update
+
+[Service]
+Type=oneshot
+# Geyser updates itself, and an older ViaProxy then refuses it. The jar in
+# ~/containers/viaproxy is not an image, so watchtower cannot update it.
+ExecStart=%h/workspace/configfiles/bin/viaproxy-update
+# This host keeps no user journal, so keep the output next to ViaProxy.
+StandardOutput=append:%h/containers/viaproxy/update.log
+StandardError=inherit
+TimeoutStartSec=15min
