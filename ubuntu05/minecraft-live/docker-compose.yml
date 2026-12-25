@@ -28,7 +28,7 @@ services:
       # it cannot film all recordings: take the newest, for a short delay
       - BACKLOG=1
       # its case is hot: without rests the card gets 91 C, and its limit is 94
-      - WARM=80
+      - WARM=75
     cpus: 6
     mem_limit: 12g
     volumes:
