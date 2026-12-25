@@ -14,6 +14,8 @@ from unittest import mock
 
 import install
 
+# pylint: disable=protected-access
+
 
 def library(name, *rules):
     found = {"name": name}
@@ -87,6 +89,37 @@ class InstallTest(unittest.TestCase):
             path = install.modrinth("mod", "3", pathlib.Path(folder))
             self.assertEqual(path, pathlib.Path(folder, "one.jar"))
 
+    def soften(self, *files):
+        """Returns {name: text} of a pack of files after soften()."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder, "pack.zip")
+            with zipfile.ZipFile(path, "w") as pack:
+                for name, text in files:
+                    pack.writestr(name, text)
+            before = path.read_bytes()
+            try:
+                install._soften(path)
+            except ValueError:
+                self.assertEqual(path.read_bytes(), before)
+                raise
+            with zipfile.ZipFile(path) as pack:
+                return {name: pack.read(name).decode()
+                        for name in pack.namelist()}
+
+    def test_the_blur_is_changed_and_nothing_else(self):
+        self.assertEqual(
+            self.soften(("other.glsl", install._BLUR),
+                        (install._BLUR_FILE, f"a {install._BLUR};")),
+            {"other.glsl": install._BLUR,
+             install._BLUR_FILE: f"a ({install._BLUR} * {install._LENS});"})
+
+    def test_a_pack_with_another_blur_is_refused_and_left(self):
+        for files in ([("other.glsl", install._BLUR)],
+                      [(install._BLUR_FILE, "a other;")],
+                      [(install._BLUR_FILE, install._BLUR * 2)]):
+            with self.subTest(files=files), self.assertRaises(ValueError):
+                self.soften(("first.glsl", ""), *files)
+
     def build(self, root):
         """Runs main(root) on a network that is not real."""
         jar = {"url": "x86.jar", "path": "x86.jar", "sha1": ""}
@@ -118,7 +151,7 @@ class InstallTest(unittest.TestCase):
             path.write_bytes(natives.getvalue())
             return path
         with mock.patch.multiple(
-                install, fetch=fetch, modrinth=modrinth):
+                install, fetch=fetch, modrinth=modrinth, _soften=mock.Mock()):
             install.main(root)
 
     def test_the_resource_packs(self):

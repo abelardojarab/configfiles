@@ -10,6 +10,7 @@ import pathlib
 import sys
 import urllib.parse
 import urllib.request
+import zipfile
 
 GAME = "26.2"
 LOADER = "0.20.1"
@@ -32,6 +33,12 @@ MODS = {
 }
 _RESOURCE_PACKS = {"fresh-animations": "1.11.3"}
 SHADERS = {"complementary-reimagined": "r5.10.1"}
+# Its blur grows with the blocks between a thing and the focus, however far
+# off both are: a whole city looks like a toy. A lens blurs less the
+# further away it is focused; full strength up to 12 blocks here.
+_BLUR_FILE = "shaders/program/composite3.glsl"
+_BLUR = "clamp(abs(lViewPos0 * 0.005 - pow2(vsBrightness)), 0.0, 0.1)"
+_LENS = "pow2(min(1.0, 0.06 / max(pow2(vsBrightness), 0.001)))"
 MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 FABRIC = "https://meta.fabricmc.net/v2/versions/loader"
 MODRINTH = "https://api.modrinth.com/v2/project"
@@ -107,6 +114,25 @@ def modrinth(project, version, folder):
     raise LookupError(f"{project} {version} for {GAME}")
 
 
+def _soften(path):
+    """Makes the shader pack at path blur distant shots less.
+
+    Raises ValueError, and leaves the pack, when _BLUR is not once
+    in its _BLUR_FILE.
+    """
+    with zipfile.ZipFile(path) as pack:
+        files = [(name, pack.read(name)) for name in pack.namelist()]
+    if [data.count(_BLUR.encode()) for name, data in files
+            if name == _BLUR_FILE] != [1]:
+        raise ValueError(f"another blur in {path}")
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as pack:
+        for name, data in files:
+            if name == _BLUR_FILE:
+                data = data.replace(_BLUR.encode(),
+                                    f"({_BLUR} * {_LENS})".encode())
+            pack.writestr(name, data)
+
+
 def main(root):
     """Fills root with all that the client needs.
 
@@ -152,7 +178,7 @@ def main(root):
     for project, version in MODS.items():
         modrinth(project, version, root / "mods")
     for project, version in SHADERS.items():
-        modrinth(project, version, root / "shaderpacks")
+        _soften(modrinth(project, version, root / "shaderpacks"))
     for project, version in _RESOURCE_PACKS.items():
         modrinth(project, version, root / "resourcepacks")
     (root / "classpath").write_text(classpath)
