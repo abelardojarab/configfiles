@@ -3,14 +3,17 @@ package director;
 import com.moulberry.flashback.playback.FlashbackFakePlayer;
 import com.moulberry.flashback.playback.ReplayServer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntFunction;
+import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ClipContext;
@@ -24,8 +27,9 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 
 /**
  * Cuts a replay into shots: for each stretch of time it takes the player
- * who does most, and a camera move that keeps that player in view. When
- * all are hidden, or nobody is there, it shows the city (Scenery).
+ * who does most, people before bots, and a camera move that keeps that
+ * player in view. When nobody does anything, or all who do are hidden, it
+ * shows the city (Scenery).
  */
 final class Planner {
     /**
@@ -63,6 +67,11 @@ final class Planner {
         new Move("overview", 34, 26, 50, 30, 22);
     /** ServerReplay's own player in a recording, whom nobody sees. */
     private static final String RECORDER = "-ChunkRecorder-";
+    /** Players who are bots. The variable BOTS replaces the whole list. */
+    private static final Set<String> BOTS = Arrays.stream(System.getenv()
+        .getOrDefault("BOTS", "Qwen,Laguna,Glimmer,Gemini,BotBuilder")
+        .split(",")).map(String::trim).filter(name -> !name.isEmpty())
+        .collect(Collectors.toSet());
     static final int STEP = 10;
     private static final int LONGEST = 18 * 20;
     // the first ticks of a recording have no movement to show yet
@@ -96,10 +105,10 @@ final class Planner {
         int count = Math.max(1, Math.ceilDiv(end - LEAD_IN, LONGEST));
         int length = (end - LEAD_IN) / count / STEP * STEP;
         Scenery scenery = new Scenery(server, random);
-        String last = null;
+        Cast cast = new Cast(BOTS);
         for (int index = 0; index < count && length > 0; index++) {
             int start = LEAD_IN + index * length;
-            List<String> stars = stars(start, start + length, last);
+            List<String> stars = cast.order(busy(start, start + length));
             seek.to(start);
             Shot[] shot = new Shot[1];
             boolean[] ofPlace = new boolean[1];
@@ -118,7 +127,7 @@ final class Planner {
                 Director.LOG.info("{} not in view", stars);
             }
             if (shot[0] == null) continue;
-            last = ofPlace[0] ? null : shot[0].star();
+            cast.showed(ofPlace[0] ? null : shot[0].star());
             shots.add(shot[0]);
         }
         return shots;
@@ -142,9 +151,13 @@ final class Planner {
         }
     }
 
-    /** The players there from start to end, the busiest first. */
-    private List<String> stars(int start, int end, String last) {
-        Map<String, Double> scores = new HashMap<>();
+    /**
+     * Returns how many blocks each player who is there from start to end
+     * walks, and 3 more for each swing of an arm. Up to a quarter more is
+     * chance.
+     */
+    private Map<String, Double> busy(int start, int end) {
+        Map<String, Double> busy = new HashMap<>();
         tracks.forEach((name, track) -> {
             var part = track.subMap(start, true, end, true);
             // one sample at each end too
@@ -159,13 +172,10 @@ final class Planner {
             }
             long swung = swings.get(name).subMap(start, true, end, true)
                 .values().stream().filter(each -> each).count();
-            double score = walked + 3 * swung + 4 * random.nextDouble();
-            // the same player twice in a row only when the others stand still
-            scores.put(name, name.equals(last) ? score / 3 : score);
+            double done = walked + 3 * swung;
+            busy.put(name, done * (1 + random.nextDouble() / 4));
         });
-        return scores.keySet().stream()
-            .sorted((one, other) -> Double.compare(scores.get(other),
-                scores.get(one))).toList();
+        return busy;
     }
 
     /** Returns the best shot of one of stars, null if none can be seen. */

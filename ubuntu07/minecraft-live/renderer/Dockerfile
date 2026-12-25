@@ -36,14 +36,17 @@ RUN python3 /opt/minecraft/install.py /opt/minecraft
 
 # 26.x is not obfuscated, so javac needs nothing but the jars.
 COPY director /tmp/director
-RUN mkdir /tmp/classes \
+RUN mkdir /tmp/classes /tmp/tests \
+    && cd /tmp/director \
+    && /opt/java/bin/javac -d /tmp/tests src/Cast.java test/CastTest.java \
+    && /opt/java/bin/java -cp /tmp/tests director.CastTest \
     && flashback="$(ls /opt/minecraft/mods/Flashback*.jar)" \
     && /opt/java/bin/javac -proc:none -d /tmp/classes \
        -cp "$(cat /opt/minecraft/classpath):$flashback" \
        /tmp/director/src/*.java \
     && cp /tmp/director/fabric.mod.json /tmp/classes/ \
     && /opt/java/bin/jar cf /opt/minecraft/mods/director.jar -C /tmp/classes . \
-    && rm -rf /tmp/director /tmp/classes
+    && rm -rf /tmp/director /tmp/classes /tmp/tests
 
 # 501 is the user on ubuntu07 who owns replays/ and shots/.
 RUN groupadd --gid 501 game \
