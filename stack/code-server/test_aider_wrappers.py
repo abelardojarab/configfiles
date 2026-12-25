@@ -67,7 +67,7 @@ class AiderWrapperTest(unittest.TestCase):
         cases = (
             ("aider-orchestrator-astra",
              f"{_ARCHITECT} --model openai/gpt-6.2-astra "
-             "--editor-model openai/gemini-3.8-flash-high hi",
+             "--editor-model openai/gemini-4-neon-xhigh hi",
              f"openai={_LITELLM} key=k ollama="),
             ("aider-orchestrator-glimmer",
              f"{_ARCHITECT} --model openai/muse-glimmer-1.5 {editor} hi",

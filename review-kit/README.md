@@ -148,12 +148,12 @@ Without `reviewCmd` the gate skips the AI review and says so. With
 ```
 git config reviewkit.reviewCmd "python3 $REVIEWKIT_HOME/scripts/llm_chat.py \
   --base-url http://127.0.0.1:4001/v1 --env-file ~/stack/.env \
-  --key-env LITELLM_MASTER_KEY --model gemini-3.8-flash-high"
+  --key-env LITELLM_MASTER_KEY --model gemini-4-neon-xhigh"
 ```
 
 `--model` takes a name the endpoint serves. Against a provider's API
 that is the provider's model ID; behind a litellm proxy it is the
-proxy's alias, as `gemini-3.8-flash-high` is here. When a provider
+proxy's alias, as `gemini-4-neon-xhigh` is here. When a provider
 renames or drops a model, pointing the alias at its replacement in the
 proxy's config keeps every `reviewCmd` that uses it working.
 

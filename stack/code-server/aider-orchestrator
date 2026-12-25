@@ -4,8 +4,8 @@
 # aider-orchestrator-astra, -glimmer, -laguna and -qwen; the name picks
 # the pair.
 #   astra: GPT-6.2 Astra plans over the ChatGPT plan, and litellm's
-#     gemini-3.8-flash-high (Gemini 4 Neon) edits; aider's openai/
-#     provider reads one OPENAI_API_BASE, so both go through litellm.
+#     gemini-4-neon-xhigh edits; aider's openai/ provider reads one
+#     OPENAI_API_BASE, so both go through litellm.
 #   glimmer: Muse Glimmer 1.5 (llama.cpp on the RTX 4090) plans and
 #     vLLM's qwen3.8-27b edits, both through litellm for the same reason.
 #   laguna, qwen: Ollama's laguna-s-2.1 or thunderx2's qwen4:35b-a3b
@@ -24,7 +24,7 @@ case "$name" in
     export OPENAI_API_BASE="http://litellm-claude-proxy:4000/v1"
     export OPENAI_API_KEY="${LITELLM_MASTER_KEY:?set in docker-compose.yml}"
     set -- --model openai/gpt-6.2-astra \
-      --editor-model openai/gemini-3.8-flash-high "$@" ;;
+      --editor-model openai/gemini-4-neon-xhigh "$@" ;;
   aider-orchestrator-glimmer)
     export OPENAI_API_BASE="http://litellm-claude-proxy:4000/v1"
     export OPENAI_API_KEY="${LITELLM_MASTER_KEY:?set in docker-compose.yml}"
