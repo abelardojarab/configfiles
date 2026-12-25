@@ -53,6 +53,8 @@ public final class Director implements ClientModInitializer {
     // Replays waiting beyond this many are dropped, the oldest first, so
     // that a slow render makes the stream skip and not fall ever further back.
     private static final int BACKLOG = number("BACKLOG", 3);
+    // Lets the GPU cool down to WARM degrees C; unset or 0 or less: never.
+    private static final Rest REST = Rest.ofGpu(number("WARM", 0));
     private static final Duration ABANDONED = Duration.ofHours(2);
     private static final double EYE_HEIGHT = 1.62;
     // Names that neither a renderer nor the streamer looks for.
@@ -173,6 +175,8 @@ public final class Director implements ClientModInitializer {
             Path part = SHOTS.resolve(
                 "%s%s-%02d.mp4".formatted(PART, piece, index));
             parts.add(part);
+            String rested = REST.take();
+            if (!rested.isEmpty()) LOG.info("{}", rested);
             export(shot, part);
         }
         for (Path part : parts) {

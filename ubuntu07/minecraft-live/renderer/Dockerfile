@@ -54,8 +54,10 @@ RUN python3 /opt/minecraft/install.py /opt/minecraft
 COPY director /tmp/director
 RUN mkdir /tmp/classes /tmp/tests \
     && cd /tmp/director \
-    && /opt/java/bin/javac -d /tmp/tests src/Cast.java test/CastTest.java \
+    && /opt/java/bin/javac -d /tmp/tests src/Cast.java src/Rest.java \
+       test/*.java \
     && /opt/java/bin/java -cp /tmp/tests director.CastTest \
+    && /opt/java/bin/java -cp /tmp/tests director.RestTest \
     && flashback="$(ls /opt/minecraft/mods/Flashback*.jar)" \
     && /opt/java/bin/javac -proc:none -d /tmp/classes \
        -cp "$(cat /opt/minecraft/classpath):$flashback" \

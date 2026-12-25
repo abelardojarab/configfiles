@@ -5,7 +5,7 @@ pauseOnLostFocus:false
 inactivityFpsLimit:"minimized"
 narrator:0
 enableVsync:false
-maxFps:260
+maxFps:30
 fullscreen:false
 renderDistance:12
 simulationDistance:5
