@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -204,17 +205,39 @@ final class Planner {
         return sum.scale(1.0 / around.size());
     }
 
-    /** The share of poses that are in the open and see star. */
+    /**
+     * Returns the share of poses from which star is in view, there and
+     * halfway to the next pose.
+     */
     private double clear(String star, List<Pose> poses) {
         ServerLevel level = server.overworld();
-        long seen = poses.stream().filter(pose -> {
-            BlockPos at = BlockPos.containing(pose.eye());
-            Vec3 target = tracks.get(star).get(pose.tick());
-            return level.getBlockState(at).isAir()
-                && level.clip(new ClipContext(pose.eye(), target,
-                    ClipContext.Block.VISUAL, ClipContext.Fluid.ANY,
-                    CollisionContext.empty())).getType() == HitResult.Type.MISS;
-        }).count();
+        TreeMap<Integer, Vec3> track = tracks.get(star);
+        int seen = 0;
+        for (int index = 0; index < poses.size(); index++) {
+            Pose pose = poses.get(index);
+            Vec3 head = track.get(pose.tick());
+            boolean clear = sees(level, pose.eye(), head);
+            if (clear && index + 1 < poses.size()) {
+                Pose next = poses.get(index + 1);
+                clear = sees(level, pose.eye().lerp(next.eye(), 0.5),
+                    head.lerp(track.get(next.tick()), 0.5));
+            }
+            if (clear) seen++;
+        }
         return (double) seen / poses.size();
+    }
+
+    /** Returns whether eye is in the open and sees head and neck. */
+    private static boolean sees(ServerLevel level, Vec3 eye, Vec3 head) {
+        return level.getBlockState(BlockPos.containing(eye)).isAir()
+            && look(level, eye, head).getType() == HitResult.Type.MISS
+            && look(level, eye, head.subtract(0, 0.35, 0)).getType()
+                == HitResult.Type.MISS;
+    }
+
+    /** Returns the first block or fluid on a line, or type MISS. */
+    private static BlockHitResult look(ServerLevel level, Vec3 from, Vec3 to) {
+        return level.clip(new ClipContext(from, to, ClipContext.Block.VISUAL,
+            ClipContext.Fluid.ANY, CollisionContext.empty()));
     }
 }
