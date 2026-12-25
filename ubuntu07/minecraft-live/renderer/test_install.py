@@ -3,10 +3,13 @@
 Run in this folder: python3 -m unittest test_install
 """
 import hashlib
+import io
 import json
+import os
 import pathlib
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 
 import install
@@ -83,6 +86,46 @@ class InstallTest(unittest.TestCase):
             # none is marked as the primary file
             path = install.modrinth("mod", "3", pathlib.Path(folder))
             self.assertEqual(path, pathlib.Path(folder, "one.jar"))
+
+    def build(self, root):
+        """Runs main(root) on a network that is not real."""
+        jar = {"url": "x86.jar", "path": "x86.jar", "sha1": ""}
+        answers = {
+            install.MANIFEST: {"versions": [
+                {"id": install.GAME, "url": "game"}]},
+            "game": {"assetIndex": {"id": "1", "url": "index", "sha1": ""},
+                     "downloads": {"client": jar}, "libraries": [
+                         {"name": f"org.lwjgl:lwjgl:3.4.1{kind}",
+                          "downloads": {"artifact": jar}}
+                         for kind in ("", ":natives-linux")]},
+            "index": {"objects": {}}}
+        natives = io.BytesIO()
+        with zipfile.ZipFile(natives, "w") as pack:
+            for path in ("org/bytedeco/", "org/bytedeco/a.so", "META-INF/a"):
+                pack.writestr(path, "")
+
+        def fetch(url):
+            if url.startswith(install.FABRIC):
+                return b'{"libraries": []}'
+            answer = answers.get(url)
+            if answer:
+                return json.dumps(answer).encode()
+            return natives.getvalue()
+
+        def modrinth(project, _, folder):
+            path = folder / f"{project}.jar"
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(natives.getvalue())
+            return path
+        with mock.patch.multiple(
+                install, fetch=fetch, modrinth=modrinth):
+            install.main(root)
+
+    def test_the_resource_packs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.build(pathlib.Path(folder))
+            self.assertEqual(os.listdir(folder + "/resourcepacks"),
+                             ["fresh-animations.jar"])
 
     def test_a_file_without_a_digest_is_saved(self):
         with tempfile.TemporaryDirectory() as folder, \

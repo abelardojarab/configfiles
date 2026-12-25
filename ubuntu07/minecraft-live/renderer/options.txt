@@ -15,3 +15,5 @@ guiScale:2
 soundCategory_music:0.0
 preferredGraphicsBackend:"opengl"
 glDebugVerbosity:0
+resourcePacks:["vanilla","file/FreshAnimations_v1.11.3_26.1+.zip"]
+incompatibleResourcePacks:["file/FreshAnimations_v1.11.3_26.1+.zip"]

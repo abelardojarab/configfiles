@@ -239,6 +239,7 @@ public final class Director implements ClientModInitializer {
         EditorState state = new Focused(shot);
         var visuals = state.replayVisuals;
         visuals.showHotbar = false;
+        visuals.renderNametags = false;
         visuals.setFov(FIELD_OF_VIEW);
         KeyframeTrack track = new KeyframeTrack(CameraKeyframeType.INSTANCE);
         for (Planner.Pose pose : shot.poses()) {

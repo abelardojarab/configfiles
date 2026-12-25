@@ -1,7 +1,7 @@
-"""Downloads the game, its loader, the mods and the shader pack.
+"""Downloads the game, its loader, mods, a shader and a resource pack.
 
 Run at image build: install.py <folder>. Leaves there libraries/, assets/,
-mods/, shaderpacks/, classpath and asset_index.
+mods/, shaderpacks/, resourcepacks/, classpath and asset_index.
 """
 import concurrent.futures
 import hashlib
@@ -21,7 +21,16 @@ MODS = {
     "iris": "1.11.4+26.2-fabric",
     # Iris 1.11.4 refuses Sodium 0.9.4
     "sodium": "mc26.2-0.9.2-fabric",
+    # how the characters look: skins with depth, arms that hold and use
+    # things, and (for Fresh Animations) faces and limbs that move
+    "3dskinlayers": "1.12.0",
+    "not-enough-animations": "1.12.8",
+    "entity-model-features": "3.3.17-fabric-26.2",
+    "entitytexturefeatures": "7.2.11-fabric-26.2",
+    # a torch in the hand lights the mine
+    "lambdynamiclights": "4.12.5+26.2",
 }
+_RESOURCE_PACKS = {"fresh-animations": "1.11.3"}
 SHADERS = {"complementary-reimagined": "r5.10.1"}
 MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 FABRIC = "https://meta.fabricmc.net/v2/versions/loader"
@@ -144,6 +153,8 @@ def main(root):
         modrinth(project, version, root / "mods")
     for project, version in SHADERS.items():
         modrinth(project, version, root / "shaderpacks")
+    for project, version in _RESOURCE_PACKS.items():
+        modrinth(project, version, root / "resourcepacks")
     (root / "classpath").write_text(classpath)
     (root / "asset_index").write_text(index["id"])
 

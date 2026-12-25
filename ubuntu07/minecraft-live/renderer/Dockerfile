@@ -52,8 +52,10 @@ RUN mkdir /tmp/classes /tmp/tests \
 RUN groupadd --gid 501 game \
     && useradd --uid 501 --gid 501 --create-home --home-dir /game \
        --skel /dev/null game \
-    && install -d -o game /game/config /game/shaderpacks /shots /replays \
-    && cp /opt/minecraft/shaderpacks/*.zip /game/shaderpacks/
+    && install -d -o game /game/config /game/shaderpacks \
+       /game/resourcepacks /shots /replays \
+    && cp /opt/minecraft/shaderpacks/*.zip /game/shaderpacks/ \
+    && cp /opt/minecraft/resourcepacks/*.zip /game/resourcepacks/
 COPY --chown=game options.txt /game/
 COPY --chown=game iris.properties /game/config/
 COPY --chown=game shader.txt /tmp/
