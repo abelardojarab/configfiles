@@ -1,4 +1,4 @@
-"""Tests for aider-orchestrator, aider-glimmer, -laguna and -qwen.
+"""Tests for aider-orchestrator, aider-glimmer, -mistral5 and -qwen.
 
 Runs each script with a stub aider that records how it was called and
 the endpoints it got.
@@ -72,9 +72,9 @@ class AiderWrapperTest(unittest.TestCase):
             ("aider-orchestrator-glimmer",
              f"{_ARCHITECT} --model openai/muse-glimmer-1.5 {editor} hi",
              f"openai={_LITELLM} key=k ollama="),
-            ("aider-orchestrator-laguna",
+            ("aider-orchestrator-mistral5",
              f"{_ARCHITECT} {editor} "
-             "--model ollama_chat/laguna-s-2.1:ud-q4_k_xl hi",
+             "--model ollama_chat/mistral-5-nano:95b hi",
              f"openai={_VLLM} key=not-needed ollama={_UBUNTU03}"),
             ("aider-orchestrator-qwen",
              f"{_ARCHITECT} {editor} --model ollama_chat/qwen4:35b-a3b hi",
@@ -83,8 +83,8 @@ class AiderWrapperTest(unittest.TestCase):
              "aider --model openai/muse-glimmer-1.5 "
              "--no-show-model-warnings --no-detect-urls hi",
              f"openai={_LITELLM} key=k ollama="),
-            ("aider-laguna",
-             "aider --model ollama_chat/laguna-s-2.1:ud-q4_k_xl "
+            ("aider-mistral5",
+             "aider --model ollama_chat/mistral-5-nano:95b "
              "--no-show-model-warnings --no-detect-urls hi",
              f"openai= key= ollama={_UBUNTU03}"),
             ("aider-qwen",

@@ -1,0 +1,4 @@
+# mistral-5-nano:95b on ubuntu03; see README.md.
+FROM mistral-5-nano:95b-a7b-q4_K_M
+# The draft head (MTP) is inside the model, but Ollama leaves it off.
+PARAMETER draft_num_predict 1

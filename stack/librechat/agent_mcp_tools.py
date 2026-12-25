@@ -64,7 +64,7 @@ DEFER = ("homeassistant", "jupyter") + OPS + DEV
 DELEGATED = ("homeassistant", "github") + OPS + DEV
 HOST_CODE = ("jupyter", "tmux", "emacs")
 ORCHESTRATORS = {
-    "agent_ew_9LtgbQcQj8DdmrgPdP": "Laguna Orchestrator",
+    "agent_ew_9LtgbQcQj8DdmrgPdP": "Mistral 5 Orchestrator",
     "agent_dHBQk5IXAyMXvWUj3rtqz": "Gemini Orchestrator",
     "agent_87lBCC_B3BQkWQuA-EXdw": "Qwen4 (thunderx2) Orchestrator",
     "agent_Q0BKWovVyN4CW9H20TcV-": "Astra Orchestrator",

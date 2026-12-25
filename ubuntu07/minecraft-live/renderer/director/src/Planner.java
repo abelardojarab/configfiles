@@ -69,7 +69,7 @@ final class Planner {
     private static final String RECORDER = "-ChunkRecorder-";
     /** Players who are bots. The variable BOTS replaces the whole list. */
     private static final Set<String> BOTS = Arrays.stream(System.getenv()
-        .getOrDefault("BOTS", "Qwen,Laguna,Glimmer,Gemini,BotBuilder")
+        .getOrDefault("BOTS", "Qwen,Mistral,Glimmer,Gemini,BotBuilder")
         .split(",")).map(String::trim).filter(name -> !name.isEmpty())
         .collect(Collectors.toSet());
     static final int STEP = 10;

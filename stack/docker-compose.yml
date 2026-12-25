@@ -1906,7 +1906,7 @@ services:
     volumes:
       - ~/containers/minecraft-java:/data
 
-  # AI players (Qwen / Laguna / Gemini) as real Mineflayer bot clients that
+  # AI players (Qwen / Mistral / Gemini) as real Mineflayer bot clients that
   # walk the city, build block by block from the villagerai datapack
   # blueprints, farm, and chat through their own LLM backends (+ Firecrawl
   # search). Replaced the old log-tailing villager-bridge service

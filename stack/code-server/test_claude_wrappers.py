@@ -1,4 +1,4 @@
-"""Tests for claude-orchestrator, claude-qwen and claude-laguna.
+"""Tests for claude-orchestrator, claude-qwen and claude-mistral5.
 
 Runs each script with stub claude, timeout and claude-agents-json
 commands that record how they were called and the environment they got.
@@ -18,7 +18,7 @@ _STUB = """#!/bin/sh
 [ "${0##*/}" = claude-agents-json ] && echo '{"ops": {}}'
 exit "${STUB_EXIT:-0}"
 """
-_SCRIPTS = ("claude-orchestrator-qwen", "claude-qwen", "claude-laguna")
+_SCRIPTS = ("claude-orchestrator-qwen", "claude-qwen", "claude-mistral5")
 
 
 class WrapperTest(unittest.TestCase):
@@ -74,7 +74,7 @@ class WrapperTest(unittest.TestCase):
             line = (f"claude --model qwen-thunderx2 --bare {config}.json "
                     f"--strict-mcp-config {agents} --permission-mode manual")
         else:
-            line = (f"claude --model laguna-s-2.1 {config}.json "
+            line = (f"claude --model mistral-5-nano {config}.json "
                     f"--strict-mcp-config {agents} --tools default "
                     "--permission-mode manual")
         return " ".join((f"{self.bin}/{line}", *args))
@@ -85,7 +85,7 @@ class WrapperTest(unittest.TestCase):
 
     def test_each_orchestrator_name_picks_its_agent_and_window(self):
         for planner, tokens in (("astra", 922000), ("copilot", 200000),
-                                ("glimmer", 262144), ("laguna", 262144),
+                                ("glimmer", 262144), ("mistral5", 262144),
                                 ("qwen", 262144)):
             with self.subTest(planner=planner):
                 code, log = self.run_as(f"claude-orchestrator-{planner}")
@@ -98,8 +98,8 @@ class WrapperTest(unittest.TestCase):
                     "claude-agents-json repos-ci ops mail minecraft "
                     "nextcloud browser 3d-print\n", log)
 
-    def test_qwen_and_laguna_pick_their_model(self):
-        for name in ("claude-qwen", "claude-laguna"):
+    def test_qwen_and_mistral5_pick_their_model(self):
+        for name in ("claude-qwen", "claude-mistral5"):
             with self.subTest(name=name):
                 code, log = self.run_as(name, "hi")
                 self.assertEqual(code, 0)
