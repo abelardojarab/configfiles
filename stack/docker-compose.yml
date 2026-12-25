@@ -2054,9 +2054,15 @@ services:
     working_dir: /vp
     environment:
       - HOME=/vp
-    command: ["java", "-jar", "ViaProxy.jar", "cli", "--target-address", "minecraft-java:25565", "--target-version", "26.2", "--bind-address", "0.0.0.0:25568", "--auth-method", "NONE", "--chat-signing", "false"]
+    # ViaProxy 3.5 reads a bare 26.2 as a number and stops: keep the inner,
+    # escaped quotes.
+    command: ["java", "-jar", "ViaProxy.jar", "cli",
+              "--target-address", "minecraft-java:25565",
+              "--target-version", "\"26.2\"",
+              "--bind-address", "0.0.0.0:25568",
+              "--auth-method", "NONE", "--chat-signing", "false"]
     # Loopback-only: geyser-standalone (host networking) reaches the Java
-    # server through ViaProxy here, because current Geyser speaks Java 26.3
+    # server through ViaProxy here, because current Geyser speaks Java 26.4
     # and the server is 26.2.
     ports:
       - "127.0.0.1:25568:25568"
