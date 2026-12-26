@@ -129,6 +129,30 @@ class StepsTest(unittest.TestCase):
                     state=lambda text: (text, {})))[0],
                                  [f"fill 0 0 0 0 0 0 {java}"])
 
+    def test_ignores_a_property_that_does_not_count_for_the_block(self):
+        keys = ("hanging", "attached_bit", "ground_sign_direction")
+        for *numbers, java in (
+                (0, 0, 0, "wall_hanging_sign[facing=east]"),
+                (0, 1, 0, "wall_hanging_sign[facing=east]"),
+                (1, 0, 0, "attached=false,rotation=12]"),
+                (1, 1, 11, "attached=true,rotation=11]")):
+            state = dict(zip(keys, numbers), facing_direction=5)
+            self._check("oak_hanging_sign", state, java)
+        self._check("icicle", {"hanging": 0, "attached_bit": 1,
+                               "dripstone_thickness": "tip"},
+                    "[attached=true,thickness=tip,vertical_direction=up]")
+        for level, java in ((0, " cauldron"), (6, " lava_cauldron")):
+            self._check("cauldron", {"cauldron_liquid": "lava",
+                                     "fill_level": level}, java)
+
+    def _check(self, name, state, java):
+        """Check how the Java block of a Bedrock block ends."""
+        with self.subTest(name=name, state=state):
+            write(self.path, [1, 1, 1], [(name, state)], [0])
+            step, = bedrock.steps(self.path, mock.Mock(
+                state=lambda text: (text, {})))[0]
+            self.assertEqual(step[-len(java):], java)
+
     def test_words_count_first_then_how_many_differ_then_how_far(self):
         for state, *choices in (
                 ({"kind": "a", "one": 0, "two": 0},

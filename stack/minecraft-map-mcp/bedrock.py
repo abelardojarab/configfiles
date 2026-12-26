@@ -102,6 +102,18 @@ def _today(name, state, choices):
     direction is none.
     """
     state = dict(state)
+    # What does not count for a block keeps any value, so it goes.
+    if state.get("fill_level") == 0:
+        state.pop("cauldron_liquid", None)
+    if name.endswith("_hanging_sign"):
+        if not state.get("hanging"):  # On a wall.
+            ignored = ("ground_sign_direction", "attached_bit")
+        elif state.get("attached_bit"):  # Its chains meet.
+            ignored = ("facing_direction",)
+        else:
+            ignored = ("ground_sign_direction",)
+        for key in ignored:
+            state.pop(key, None)
     if "top_slot_bit" in state:
         state["vertical_half"] = "top" if state["top_slot_bit"] else "bottom"
     if "direction" in state:
