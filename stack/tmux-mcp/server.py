@@ -26,6 +26,9 @@ terminals close when the next session starts.
 tmux-mcp follows commands through PROMPT_COMMAND, which dotfiles/.bashrc
 keeps in these terminals. It needs tmux 3.2 or later.
 
+A call waits for its command for _LONGEST_WAIT seconds at most; the command
+goes on after that, and the reply of execute-command says what it is doing.
+
 A search through the whole home folder or a whole drive is refused, see
 broad_search.py: it takes hours, and the agent waits for it.
 
@@ -36,6 +39,7 @@ without it.
 """
 
 import collections
+import json
 import os
 import pathlib
 import random
@@ -48,6 +52,7 @@ from fastmcp.client import transports  # pylint: disable=import-error
 from fastmcp.server import middleware  # pylint: disable=import-error
 from fastmcp.server.auth.providers import jwt  # pylint: disable=import-error
 from fastmcp.server.providers import proxy  # pylint: disable=import-error
+import mcp_types  # pylint: disable=import-error
 from mcp_types import jsonrpc  # pylint: disable=import-error
 from mcp_types import version as versions  # pylint: disable=import-error
 from starlette import middleware as asgi  # pylint: disable=import-error
@@ -68,6 +73,14 @@ _OWN = ("BIND", "PORT", "TMUX_MCP_ENV_FILE", "VIRTUAL_ENV", "UV",
 # Long enough for a job that runs overnight. The library's default is 30
 # minutes; without a limit, clients that never close would add up.
 _IDLE = 12 * 3600
+# LibreChat ends a reply after 20 minutes without progress, and tmux-mcp
+# itself lets one call wait for 25.
+_LONGEST_WAIT = 600
+# The tools that wait: the argument that says how long, and its default.
+_WAITS = {"execute-command": ("timeoutSeconds", _LONGEST_WAIT),
+          "run-in-repl": ("timeout", 10),
+          "start-and-watch": ("timeout", 60),
+          "watch-pane": ("timeout", 60)}
 # The tools that open a new terminal when the call names no slot.
 _STARTING = frozenset(("execute-command", "start-and-watch"))
 # The tools that open a terminal when its slot has none.
@@ -135,6 +148,14 @@ class _Terminals(middleware.Middleware):
                 for name, value in tool.parameters.get(
                     "properties", {}).items()
                 if name not in ("isolated", "window")}}
+            waits = _WAITS.get(tool.name)
+            if waits:
+                argument, default = waits
+                parameters["properties"][argument] = {
+                    "type": "number", "description":
+                    f"Seconds to wait before the call answers, {default} by "
+                    f"default and {_LONGEST_WAIT} at most. What runs in the "
+                    "terminal goes on after that."}
             if not starting and "slot" in parameters["properties"]:
                 parameters["required"] = [
                     *parameters.get("required", ()), "slot"]
@@ -187,7 +208,21 @@ class _Terminals(middleware.Middleware):
             if name in _OPENING:
                 arguments["isolated"] = True
                 arguments.pop("window", None)  # Refused with isolated.
+            waits = _WAITS.get(name)
+            if waits:
+                argument, default = waits
+                arguments[argument] = _wait(arguments.get(argument), default)
             result = await call_next(self._call(context, name, arguments))
+            # An error is plain text, not JSON.
+            if (name == "execute-command" and not result.is_error
+                    and json.loads(result.content[0].text)["timedOut"]):
+                state = await call_next(self._call(
+                    context, "pane-state", {"slot": slot}))
+                if not state.is_error:  # The terminal may be closed by now.
+                    result.content.append(mcp_types.TextContent(
+                        type="text", text=_still_running(
+                            slot, arguments[argument],
+                            json.loads(state.content[0].text))))
         finally:
             terminal.calls -= 1
         # Another call may have closed it, and its slot been given out again.
@@ -218,6 +253,38 @@ class _Terminals(middleware.Middleware):
                 return slot, True
         raise fastmcp.exceptions.ToolError(
             "a command is running in every terminal; try again later")
+
+
+def _wait(asked, default):
+    """Return how long a call may wait, in seconds.
+
+    That is default when asked is None, and _LONGEST_WAIT when asked is a
+    number above it, a string of one, or NaN. Anything else is returned as it
+    is; tmux-mcp refuses what is below 1 or not a number.
+    """
+    if asked is None:
+        return default
+    try:
+        fits = float(asked) <= _LONGEST_WAIT
+    except (TypeError, ValueError):
+        fits = True
+    return asked if fits else _LONGEST_WAIT
+
+
+def _still_running(slot, seconds, state):
+    """Return what to tell an agent whose command has not ended.
+
+    state is the reply of pane-state for the command's terminal.
+    """
+    stop = 'stop it with send-keys, keys "C-c" and literal false'
+    if state["waitingForInput"]:
+        doing = (f"{state['foregroundCmd']} waits for input, which will not "
+                 f"come by itself. Send it with send-keys, or {stop}.")
+    else:
+        doing = (f"{state['foregroundCmd']} is at work. Wait for it with "
+                 f"watch-pane, or {stop}.")
+    return (f"The command still runs in slot {slot} after {seconds} "
+            f"seconds: {doing} What it printed is in output, above.")
 
 
 class _Sessions:
@@ -264,7 +331,10 @@ def _server(token, command):
             "the reply has its number: give that number to go on in the same "
             "terminal. list-slots also shows the terminals of other agents "
             "at work; leave those alone. execute-command runs a command and "
-            "waits for it; start-and-watch starts a server or a long job "
+            f"waits for it, for {_LONGEST_WAIT} seconds at most: then it "
+            "says what still runs, and the command goes on. Do not run what "
+            "reads the keyboard, such as cat without a file. "
+            "start-and-watch starts a server or a long job "
             "and returns when a pattern shows up; send-keys with literal "
             "false sends keys such as C-c. Close each of your slots with "
             "close-pane when done. Never search the whole home folder or a "

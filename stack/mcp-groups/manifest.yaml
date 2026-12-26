@@ -245,7 +245,7 @@ servers:
     url: {host: "http://172.17.0.1:18116/mcp",
           stack: "http://host.docker.internal:18116/mcp"}
     headers: {Authorization: "Bearer ${TMUX_MCP_TOKEN}"}
-    # execute-command and the waiting tools wait up to 1500s.
+    # execute-command and the waiting tools wait up to 600s.
     timeout: 1560
   emacs:
     # The user's running Emacs; eval-elisp runs Lisp there as the user.

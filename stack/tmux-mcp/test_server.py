@@ -38,8 +38,11 @@ app = fastmcp.FastMCP("stand-in")
 def add(name):
     @app.tool(name=name)
     def tool(slot: int | None = None, isolated: bool | None = None,
-             window: bool | None = None, command: str | None = None) -> str:
-        return json.dumps([os.getpid(), slot, isolated, command, window])
+             window: bool | None = None, command: str | None = None,
+             timeout: float | None = None,
+             timeoutSeconds: float | None = None) -> str:
+        return json.dumps({"got": [os.getpid(), slot, isolated, command,
+                                   window], "timedOut": False})
 for name in ("execute-command", "send-keys", "run-in-repl",
              "start-and-watch", "capture-pane", "pane-state", "watch-pane",
              "list-slots", "close-pane", "notify"):
@@ -86,7 +89,8 @@ class ServerTest(unittest.TestCase):
     async def _call(client, name, **arguments):
         """Return the pid, slot, isolated, command and window it got."""
         reply = await client.call_tool(name, arguments)
-        return json.loads(reply.content[0].text)
+        [part] = reply.content
+        return json.loads(part.text)["got"]
 
     def _post(self, **headers):
         """Return the status and body of a request the server refuses."""
@@ -189,6 +193,16 @@ class TerminalsTest(unittest.TestCase):
                          [["command", "slot"], ["command"]])
         self.assertIn("Leave it out", str(shown[1].parameters))
 
+    def test_a_tool_that_waits_shows_the_longest_wait(self):
+        async def tools(_):
+            return [fastmcp.tools.Tool(name="watch-pane", parameters={
+                "type": "object", "properties": {
+                    "timeout": {"description": "at most 1500 seconds"}}})]
+        shown = asyncio.run(server._Terminals().on_list_tools(None, tools))
+        [tool] = shown
+        self.assertIn("60 by default and 600 at most",
+                      str(tool.parameters["properties"]["timeout"]))
+
 
 class SlotsTest(unittest.IsolatedAsyncioTestCase):
     """Which terminal a call gets, without a server."""
@@ -196,15 +210,27 @@ class SlotsTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.terminals = server._Terminals()
         self.passed_on = []
+        self.arguments = None  # Of the last call passed on.
+        self.state = None  # What pane-state says once a command timed out.
+        self.refused = None  # The tool that answers with an error.
 
     async def _call(self, name, arguments=None, session="s", wait=None):
         """Return the slot a call got; it takes until wait is set."""
+        [part] = (await self._reply(name, arguments, session, wait)).content
+        return json.loads(part.text)["slot"]
+
+    async def _reply(self, name, arguments=None, session="s", wait=None):
         async def forward(context):
-            self.passed_on.append((context.message.name,
-                                   context.message.arguments["slot"]))
+            self.arguments = context.message.arguments
+            slot = self.arguments["slot"]
+            self.passed_on.append((context.message.name, slot))
             if wait:
                 await wait.wait()
-            return context.message.arguments["slot"]
+            if context.message.name == self.refused:
+                return fastmcp.tools.ToolResult(content="no", is_error=True)
+            return fastmcp.tools.ToolResult(content=json.dumps(
+                self.state if context.message.name == "pane-state" else
+                {"slot": slot, "timedOut": self.state is not None}))
         return await self.terminals.on_call_tool(middleware.MiddlewareContext(
             message=mcp_types.CallToolRequestParams(
                 name=name, arguments=arguments),
@@ -249,6 +275,55 @@ class SlotsTest(unittest.IsolatedAsyncioTestCase):
         await self._call("execute-command",
                          {"slot": slot, "command": "grep -r x .."})
         self.assertEqual(self.passed_on, [("execute-command", slot)])
+
+    # A "cat" without a file once held a chat until LibreChat ended it.
+    async def test_a_command_still_at_work_is_described_in_the_reply(self):
+        for waiting, said in ((True, "cat waits for input"),
+                              (False, "cat is at work")):
+            self.state = {"foregroundCmd": "cat", "waitingForInput": waiting}
+            with self.subTest(waiting):
+                self.passed_on.clear()
+                own, added = (await self._reply(
+                    "execute-command", {"timeoutSeconds": "5"})).content
+                slot = json.loads(own.text)["slot"]
+                self.assertEqual(self.passed_on, [("execute-command", slot),
+                                                  ("pane-state", slot)])
+                self.assertIn(f"in slot {slot} after 5 seconds: {said}",
+                              added.text)
+
+    async def test_a_command_that_ended_gets_no_more_than_its_reply(self):
+        reply = await self._reply("execute-command")
+        self.assertEqual(len(reply.content), 1)
+        self.assertEqual(len(self.passed_on), 1)
+
+    # start-and-watch says itself what still runs.
+    async def test_only_execute_command_gets_the_description(self):
+        self.state = {"foregroundCmd": "cat", "waitingForInput": True}
+        reply = await self._reply("start-and-watch")
+        self.assertEqual(len(reply.content), 1)
+
+    async def test_an_error_of_tmux_mcp_is_passed_on_as_it_is(self):
+        self.state = {"foregroundCmd": "cat", "waitingForInput": True}
+        self.refused = "execute-command"
+        reply = await self._reply("execute-command")
+        self.assertEqual([part.text for part in reply.content], ["no"])
+        self.refused = "pane-state"
+        self.assertEqual(len((await self._reply(
+            "execute-command")).content), 1)
+
+    async def test_no_call_waits_longer_than_the_longest_wait(self):
+        slot = await self._call("execute-command")
+        for name, argument, default in (
+                ("execute-command", "timeoutSeconds", 600),
+                ("run-in-repl", "timeout", 10),
+                ("start-and-watch", "timeout", 60),
+                ("watch-pane", "timeout", 60)):
+            for asked, got in ((None, default), (599, 599), ("600", "600"),
+                               (601, 600), ("1500", 600), ("nan", 600),
+                               ("soon", "soon"), ([], [])):
+                with self.subTest(name, asked=asked):
+                    await self._call(name, {"slot": slot, argument: asked})
+                    self.assertEqual(self.arguments[argument], got)
 
     async def test_a_closed_terminal_is_no_longer_the_callers(self):
         slot = await self._call("execute-command")
