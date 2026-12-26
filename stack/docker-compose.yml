@@ -1254,8 +1254,12 @@ services:
     # Built from code-server/Dockerfile, which adds the build, debug,
     # analysis and mutation-testing tools to linuxserver/code-server.
     # Watchtower cannot update a local build; rebuild with
-    #   docker compose build --pull code-server
-    build: ./code-server
+    #   docker compose build code-server
+    # pull: true makes every build fetch the current base. Without it, a
+    # build can reuse an old base on disk and downgrade VS Code.
+    build:
+      context: ./code-server
+      pull: true
     image: code-server-tools:local
     container_name: code-server
     restart: unless-stopped
