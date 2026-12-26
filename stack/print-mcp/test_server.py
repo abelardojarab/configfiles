@@ -158,6 +158,16 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(put[:2], ("PUT", "my part.stl"))
         self.assertEqual(put[3], {"If-None-Match": "*"})
 
+    def test_publish_gives_a_picture_a_line_that_shows_it(self):
+        self.cloud.side_effect = [b"", b"", _LISTING.replace(b".stl", b".png")]
+        path = self._box("my part.stl").rename(self.root / "my part.png")
+        with mock.patch.object(server, "_NC_URL", "https://nc.test"):
+            text = server._publish(path, path.name)
+        self.assertEqual(
+            text.partition(": https://nc.test/index.php/f/7\n")[2],
+            "To show it in a chat, copy this: ![picture](https://nc.test"
+            "/index.php/core/preview?fileId=7&x=1024&y=1024&a=1)")
+
     def test_publish_says_why_there_is_no_copy(self):
         self.cloud.side_effect = _http_error(507)
         self.assertIn("no copy (HTTP Error 507",

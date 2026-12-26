@@ -180,7 +180,10 @@ def _entries(name="", depth="1"):
 
 
 def _publish(path, name):
-    """Copy a file to _NC_FOLDER as name; return a line with its private link.
+    """Copy a file to _NC_FOLDER as name; return its private link.
+
+    A PNG gets a second line, which embeds it in a chat: the link opens a
+    page, not an image. Both need a browser signed in to Nextcloud.
 
     Never raises, so a Nextcloud problem does not lose a file already made.
     """
@@ -194,7 +197,12 @@ def _publish(path, name):
         _nextcloud("PUT", name, path.read_bytes(),
                    {"If-None-Match": "*"})
         number = _entries(name, "0")[name]
-        return f"Nextcloud: {_NC_URL}/index.php/f/{number}"
+        link = f"Nextcloud: {_NC_URL}/index.php/f/{number}"
+        if path.suffix == ".png":
+            link += ("\nTo show it in a chat, copy this: ![picture]("
+                     f"{_NC_URL}/index.php/core/preview?fileId={number}"
+                     "&x=1024&y=1024&a=1)")
+        return link
     except (ToolError, LookupError, *_NC_ERRORS) as error:
         return f"Nextcloud: no copy ({error})"
 
