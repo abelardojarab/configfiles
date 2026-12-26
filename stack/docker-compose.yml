@@ -1989,7 +1989,7 @@ services:
     # (minecraft-map-mcp/server.py). playwright-mcp cannot do this: it is
     # kept off the home network. From the world save it also draws an area
     # as text, and exports one as a 3D model, which print-mcp draws and
-    # shares.
+    # shares. New buildings are designed in it too, block by block.
     build: ./minecraft-map-mcp
     container_name: minecraft-map-mcp
     restart: unless-stopped
@@ -2025,6 +2025,9 @@ services:
       # chat log included. They replace the files when they save, so a mount
       # of one file would keep showing the old one.
       - ~/containers/ai-bots:/ai-bots:ro
+      # The game's models and textures, which BlueMap downloads. The whole
+      # folder, as the jar's name changes with the game's version.
+      - ~/containers/minecraft-java/bluemap:/bluemap:ro
 
   # ViaProxy: protocol translator for the ai-bots and minecraft-mcp (26.1
   # client -> 26.2 server), on the docker network, and for Geyser on

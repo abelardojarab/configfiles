@@ -1,0 +1,184 @@
+"""Tests for design.py, on the small game of fake_game.py.
+
+Run inside the image, as test_server.py says.
+"""
+
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy
+
+import assets
+import design
+import fake_game
+
+
+class DesignTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.folder = Path(folder.name)
+        fake_game.write(cls.folder)
+        cls.blocks = assets.Assets(cls.folder)
+        cls.addClassCleanup(cls.blocks.__exit__)
+
+    def _design(self, *steps):
+        return design.Design(steps, self.blocks)
+
+    def _spots(self, *steps):
+        """Return the x, y, z of all blocks, from the lowest corner."""
+        return {(x, y, z) for x, z, y in numpy.argwhere(
+            self._design(*steps).cells).tolist()}
+
+    def _state(self, built, x, y, z):
+        """Return the state of the block at x, y, z of the steps."""
+        spot = numpy.array([x, y, z]) - built.origin
+        return built.palette[built.cells[tuple(spot[[0, 2, 1]])]][1]
+
+    def test_fills_a_box_from_any_two_corners(self):
+        built = self._design("/fill 5 -1 7 4 1 7 stone")
+        self.assertEqual(built.cells.shape, (2, 1, 3))
+        self.assertEqual(built.origin, (4, -1, 7))
+        self.assertEqual(built.counts(), [("stone", 6)])
+
+    def test_draws_round_shapes_as_wide_as_their_box(self):
+        cross = {(1, 0, 0), (0, 0, 1), (1, 0, 1), (2, 0, 1), (1, 0, 2)}
+        for shape, end, expected in (
+                ("cylinder", "3 0 3", 12), ("cylinder", "3 4 3", 60),
+                ("cylinder_x", "4 3 3", 60), ("cylinder_z", "3 3 4", 60),
+                ("ellipsoid", "0 0 0", 1), ("ellipsoid", "3 3 3", 32)):
+            with self.subTest(shape=shape, end=end):
+                self.assertEqual(
+                    len(self._spots(f"{shape} 0 0 0 {end} stone")), expected)
+        ball = self._spots("ellipsoid 0 0 0 2 2 2 stone")
+        self.assertEqual({(x, 0, z) for x, y, z in ball if y == 1} & cross,
+                         cross)
+        self.assertNotIn((0, 0, 0), ball)
+
+    def test_draws_a_slanted_line_without_gaps(self):
+        self.assertEqual(self._spots("line 3 0 0 0 1 0 stone"),
+                         {(3, 0, 0), (2, 0, 0), (1, 1, 0), (0, 1, 0)})
+
+    def test_hollow_empties_the_inside(self):
+        built = self._design("fill 0 0 0 4 4 4 stone",
+                             "fill 1 1 1 3 3 3 glass hollow")
+        self.assertEqual(built.counts(), [("stone", 98), ("glass", 26)])
+        self.assertEqual(built.cells[2, 2, 2], 0)
+
+    def test_replace_changes_only_blocks_of_that_name(self):
+        built = self._design("fill 0 0 0 3 0 0 oak_slab[type=top]",
+                             "setblock 0 0 0 stone",
+                             "fill 0 0 0 4 0 0 glass replace oak_slab",
+                             "fill 0 0 0 5 0 0 torch replace air")
+        self.assertEqual([built.palette[index][0]
+                          for index in built.cells[:, 0, 0]],
+                         ["stone"] + 3 * ["glass"] + 2 * ["torch"])
+        self.assertEqual(built.counts(),
+                         [("glass", 3), ("torch", 2), ("stone", 1)])
+
+    def test_air_cuts_and_the_empty_border_goes(self):
+        built = self._design("fill 0 0 0 9 0 0 stone",
+                             "fill -5 -5 -5 3 5 5 air")
+        self.assertEqual(built.cells.shape, (6, 1, 1))
+        self.assertEqual(built.origin, (4, 0, 0))
+
+    def test_says_which_step_is_wrong_and_why(self):
+        for step, reason in (
+                ("", "must start with"), ("sphere 0 0 0 1 stone", "must star"),
+                ("fill 0 0 0 1 1 stone", "needs 6 whole"),
+                ("fill 0 0 0 1 1 1", "needs 6 whole"),
+                ("setblock 0 0 stone", "needs 3 whole"),
+                ("setblock 0 ~ 0 stone", "needs 3 whole"),
+                ("setblock 30000001 0 0 stone", "too far"),
+                ("setblock -30000001 0 0 stone", "too far"),
+                ("setblock 0 0 0 ston", "no block 'ston'"),
+                ("setblock 0 0 0 stone keep", "only hollow or replace"),
+                ("setblock 0 0 0 stone keep glass", "only hollow or replace"),
+                ("setblock 0 0 0 stone replace", "only hollow or replace"),
+                ("setblock 0 0 0 stone replace oak_slab[type=top]",
+                 "without a state"),
+                ("setblock 0 0 0 stone replace no", "no block 'no'")):
+            with self.subTest(step=step), self.assertRaisesRegex(
+                    design.DesignError,
+                    f"^step 2, '{re.escape(step)}': .*{reason}"):
+                self._design("setblock 0 0 0 stone", step)
+
+    def test_refuses_a_design_that_is_empty_or_too_large(self):
+        self.assertEqual(self._design("line 0 0 0 0 127 0 stone")
+                         .cells.shape, (1, 1, 128))
+        for steps, reason in (
+                (["line 0 0 0 0 128 0 stone"], "1 by 1 and 129 high"),
+                (["setblock 0 0 0 air"], "has no blocks$"),
+                (["setblock 0 0 0 stone", "setblock 0 0 0 air"], "left"),
+                (["setblock 0 0 0 stone", "fill 1 0 0 257 0 0 air"],
+                 "step 2, .*over 256"),
+                (["setblock 0 0 0 stone", "fill 0 0 0 128 127 127 air"],
+                 "step 2, .*or 2097152 in all"),
+                (["setblock 0 0 0 stone", "line 0 0 0 0 0 -256 air"],
+                 "step 2, .*over 256")):
+            with self.subTest(steps=steps), \
+                    self.assertRaisesRegex(design.DesignError, reason):
+                self._design(*steps)
+        self._design("setblock 0 0 0 stone", " /fill 1 0 0 256 0 0 air")
+
+    def test_joins_fences_to_their_kind_gates_and_full_blocks(self):
+        for step, side, linked in (
+                ("setblock 1 0 0 oak_fence", "east", "true"),
+                ("setblock 0 0 1 stone", "south", "true"),
+                ("setblock 0 0 -1 glass", "north", "false"),
+                ("setblock -1 0 0 oak_slab", "west", "false"),
+                ("setblock 1 0 0 glass_pane", "east", "false"),
+                ("setblock 1 0 0 oak_fence_gate[facing=north]", "east",
+                 "true"),
+                ("setblock 0 0 1 oak_fence_gate[facing=north]", "south",
+                 "false")):
+            with self.subTest(step=step):
+                state = self._state(self._design(
+                    "setblock 0 0 0 oak_fence", step), 0, 0, 0)
+                self.assertEqual(state.pop(side), linked)
+                self.assertEqual(set(state.values()), {"false"})
+
+    def test_walls_have_a_post_except_in_a_straight_run(self):
+        run = "fill 0 0 0 2 0 0 stone_wall"
+        for more, middle in (([], ("low", "false")),
+                             (["setblock 1 0 1 stone_wall"], ("low", "true")),
+                             (["setblock 1 1 0 torch"], ("low", "true"))):
+            with self.subTest(more=more):
+                state = self._state(self._design(run, *more), 1, 0, 0)
+                self.assertEqual((state["east"], state["up"]), middle)
+        end = self._state(self._design(run), 0, 0, 0)
+        self.assertEqual((end["west"], end["up"]), ("none", "true"))
+        pane = self._state(self._design(
+            "setblock 0 0 0 glass_pane", "setblock 1 0 0 stone_wall"), 0, 0, 0)
+        self.assertEqual(pane["east"], "true")
+
+    # As the game bends them: stairs at 0 0 0 that face north, and others.
+    def test_bends_stairs_at_a_corner(self):
+        for others, shape in (
+                ([], "straight"),
+                ([(0, -1, "west")], "outer_left"),
+                ([(0, -1, "east")], "outer_right"),
+                ([(0, -1, "south")], "straight"),
+                ([(0, 1, "west")], "inner_left"),
+                ([(0, 1, "east")], "inner_right"),
+                # The row goes on beside them, so that there is no corner.
+                ([(0, -1, "west"), (1, 0, "north")], "straight"),
+                ([(0, -1, "west"), (-1, 0, "north")], "outer_left"),
+                ([(0, 1, "west"), (-1, 0, "north")], "straight"),
+                ([(0, 1, "west"), (1, 0, "north")], "inner_left")):
+            with self.subTest(others=others):
+                built = self._design("setblock 0 0 0 oak_stairs", *(
+                    f"setblock {x} 0 {z} oak_stairs[facing={facing}]"
+                    for x, z, facing in others))
+                self.assertEqual(self._state(built, 0, 0, 0)["shape"], shape)
+        built = self._design(
+            "setblock 0 0 0 oak_stairs",
+            "setblock 0 0 -1 oak_stairs[facing=west, half=top]")
+        self.assertEqual(self._state(built, 0, 0, 0)["shape"], "straight")
+
+
+if __name__ == "__main__":
+    unittest.main()

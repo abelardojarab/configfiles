@@ -32,6 +32,7 @@ from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
     ToolError)
 
 import blockmap
+import fake_game
 import places
 import server
 import world
@@ -462,6 +463,131 @@ class ExportTest(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(name=name, value=value):
                     reply = await self._call(x=0, z=0, **{name: value})
                     self.assertEqual(reply.is_error, refused)
+
+
+class DesignTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.models, game = (
+            Path(folder.name) / name for name in ("models", "game"))
+        for path in (self.models, game):
+            path.mkdir()
+        fake_game.write(game)
+        printer = MCPServer("print")
+
+        @printer.tool()
+        def preview_model(path: str) -> list:
+            return [f"3D view of {Path(path).name}",
+                    Image(data=b"png", format="png")]
+
+        for name, value in (("_MODELS", self.models), ("_PRINT", printer),
+                            ("_BLUEMAP_FILES", game)):
+            patch = mock.patch.object(server, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    async def _call(self, tool, **arguments):
+        async with mcp.Client(server.server) as client:
+            return await client.call_tool(tool, arguments)
+
+    async def _design(self, *steps, **more):
+        """Make a design; return its name and the text of the reply."""
+        reply = await self._call("design_model", steps=steps, **{
+            "name": "Fishing Boat!", **more})
+        self.assertFalse(reply.is_error, reply.content[0].text)
+        text = reply.content[0].text
+        return text.splitlines()[0].removeprefix("Design: "), text
+
+    async def test_saves_a_design_and_returns_its_view(self):
+        steps = ["fill 3 0 5 4 2 5 stone", "setblock 3 3 5 torch"]
+        reply = await self._call("design_model", name="Fishing Boat!",
+                                 steps=steps)
+        summary, preview, picture = reply.content
+        name = summary.text.splitlines()[0].removeprefix("Design: ")
+        self.assertRegex(name, r"^fishing-boat-\d{8}-\d{6}-\d{3}$")
+        self.assertIn("Size: 2 east to west, 1 north to south, 4 high; lowest "
+                      "northwest corner at 3 0 5\nBlocks: 6 stone, 1 torch",
+                      summary.text)
+        self.assertEqual(preview.text, f"3D view of {name}.glb")
+        self.assertEqual(base64.b64decode(picture.data), b"png")
+        self.assertEqual((self.models / f"{name}.glb").read_bytes()[:4],
+                         b"glTF")
+        reply = await self._call("read_design", name=name)
+        self.assertEqual(reply.content[0].text.splitlines(), steps)
+
+    async def test_names_twelve_kinds_of_block_and_counts_the_rest(self):
+        kinds = ("stone", "grass", "glass", "water", "torch", "odd", "log",
+                 "oak_slab", "oak_stairs", "oak_fence", "glass_pane",
+                 "oak_fence_gate", "stone_wall")
+        steps = [f"setblock {x} 0 0 {kind}" for x, kind in enumerate(kinds)]
+        self.assertIn(" and 1 other kinds",
+                      (await self._design(*steps))[1])
+        self.assertNotIn("other kinds",
+                         (await self._design(*steps[:12]))[1])
+
+    async def test_a_change_goes_on_from_the_earlier_design(self):
+        first, _ = await self._design("fill 0 0 0 1 0 0 stone")
+        second, text = await self._design("setblock 0 0 0 glass",
+                                          change=first, name="?")
+        self.assertIn("Blocks: 1 stone, 1 glass", text)
+        self.assertRegex(second, "^design-")
+        os.utime(self.models / f"{first}.json", (1, 1))
+        reply = await self._call("read_design")
+        self.assertEqual(reply.content[0].text, f"{second}\n{first}")
+
+    async def test_says_what_is_wrong(self):
+        (self.models.parent / "secret.json").write_text('{"steps": ["x"]}')
+        steps = ["setblock 0 0 0 stone"]
+        for tool, arguments, reason in (
+                ("design_model", {"name": "a", "steps": ["dig"]}, "step 1"),
+                ("design_model", {"name": "a", "steps": steps,
+                                  "change": "gone"}, "no design 'gone'"),
+                ("design_model", {"name": "", "steps": steps}, "at least 1"),
+                ("design_model", {"name": "a" * 41, "steps": steps},
+                 "at most 40"),
+                ("design_model", {"name": "a", "steps": [],
+                                  "change": "gone"}, "at least 1"),
+                ("design_model", {"name": "a", "steps": steps * 2001},
+                 "at most 2000"),
+                ("design_model", {"name": "a", "steps": [
+                    "setblock 0 0 0 barrier"]}, "nobody sees"),
+                ("read_design", {"name": "../secret"}, "no design")):
+            with self.subTest(tool=tool, arguments=arguments):
+                reply = await self._call(tool, **arguments)
+                self.assertTrue(reply.is_error)
+                self.assertIn(reason, reply.content[0].text)
+        reply = await self._call("read_design")
+        self.assertEqual(reply.content[0].text, "No designs yet")
+        with mock.patch.object(server, "_BLUEMAP_FILES", self.models):
+            reply = await self._call("design_model", name="a", steps=steps)
+        self.assertIn("not downloaded", reply.content[0].text)
+
+    async def test_shrinks_a_large_picture_of_a_model(self):
+        file = io.BytesIO()
+        PIL.Image.effect_noise((400, 900), 255).convert("RGBA").save(
+            file, "png")
+
+        printer = MCPServer("print")
+
+        @printer.tool()
+        def preview_model(path: str) -> list:
+            return [path, Image(data=file.getvalue(), format="png")]
+
+        with mock.patch.object(server, "_PRINT", printer):
+            reply = await self._call("design_model", name="a",
+                                     steps=["setblock 0 0 0 stone"])
+        copy = reply.content[2].data
+        self.assertLessEqual(len(copy), 150_000)
+        width = PIL.Image.open(io.BytesIO(base64.b64decode(copy))).width
+        self.assertIn(width, (400, 320, 256, 204))  # From its own width.
+
+    async def test_shows_the_first_500_steps_of_a_long_design(self):
+        steps = ["setblock 0 0 0 stone"] * 501
+        name, _ = await self._design(*steps)
+        reply = await self._call("read_design", name=name)
+        self.assertEqual(reply.content[0].text.splitlines(),
+                         steps[:500] + ["and 1 more"])
 
 
 class BlockMapTest(unittest.IsolatedAsyncioTestCase):

@@ -11,7 +11,8 @@ RUN apt-get update \
       libatomic1 \
  && playwright install --with-deps --only-shell chromium \
  && rm -rf /var/lib/apt/lists/*
-COPY blockmap.py model.py places.py server.py world.py ./
+COPY assets.py blockmap.py design.py glb.py \
+     model.py places.py server.py world.py ./
 USER 501:501
 EXPOSE 8000
 CMD ["python3", "-u", "server.py"]

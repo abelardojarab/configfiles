@@ -32,7 +32,8 @@ class ComposeTest(unittest.TestCase):
             "/home/abelardojara/workspace/3d-print/models",
             "~/containers/minecraft-java/world/dimensions/minecraft/"
             "overworld/region:/region:ro",
-            "~/containers/ai-bots:/ai-bots:ro"])
+            "~/containers/ai-bots:/ai-bots:ro",
+            "~/containers/minecraft-java/bluemap:/bluemap:ro"])
 
 
 if __name__ == "__main__":

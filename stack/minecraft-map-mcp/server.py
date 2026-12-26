@@ -9,15 +9,21 @@ For a model it reads the blocks from the world save (world.py), makes a
 solid of them (model.py) and has print-mcp draw it and put it in Nextcloud.
 places.py finds a building by the name the town's NPCs know it by.
 blockmap.py draws the same blocks as text, for their coordinates.
+
+What is not built yet, a caller designs in steps, which design.py turns into
+blocks. glb.py makes a view of them with the game's textures (assets.py).
 """
 # The host's pylint predates Python 3.12, which the image runs.
 # pylint: disable=no-member,unsubscriptable-object
 
 import asyncio
 import base64
+import contextlib
 import datetime
 import io
+import json
 import math
+import re
 from pathlib import Path
 from typing import Annotated
 from typing import Literal
@@ -34,7 +40,10 @@ from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
 from mcp.types import ToolAnnotations  # pylint: disable=import-error
 from playwright import async_api  # pylint: disable=import-error
 
+import assets
 import blockmap
+import design
+import glb
 import model
 import places
 import world
@@ -46,6 +55,9 @@ _PRINT = "http://print-mcp:8000/mcp"
 _MODELS = Path("/home/abelardojara/workspace/3d-print/models")
 _REGIONS = Path("/region")
 _BOTS = Path("/ai-bots")
+_BLUEMAP_FILES = Path("/bluemap")
+_MAX_STEPS = 2000  # In one call.
+_MOST_SHOWN = 500  # Steps of a design, in a reply.
 _MAX_SIDE = 256  # Blocks: about 650,000 triangles for the city.
 _MAX_MAP_SIDE = 128  # Blocks: some 20,000 characters of text.
 _SIDE = 48  # For a point with nothing to tell its size.
@@ -108,7 +120,9 @@ _BROWSER_LOCK = asyncio.Lock()
 server = MCPServer("minecraft-map", instructions=(
     "Takes pictures of the family Minecraft server from above, of the city "
     "or of any coordinates, and exports a building, by name, or an area as "
-    "a 3D model to view or print. Always give the user the links it returns. "
+    "a 3D model to view or print. Designs new buildings, boats or anything "
+    "else in blocks with design_model. Always give the user the links "
+    "they return. "
     "For exact coordinates, like a building's edges, use read_block_map. "
     "The print server slices and prints a model."))
 
@@ -140,8 +154,8 @@ async def _draw(address):
 
 def _small_copy(picture):
     """Return a JPEG shrunk until its base64 fits in _MOST_BASE64."""
-    image = PIL.Image.open(io.BytesIO(picture))
-    width = _COPY_WIDTH
+    image = PIL.Image.open(io.BytesIO(picture)).convert("RGB")
+    width = min(_COPY_WIDTH, image.width)
     while True:
         copy = io.BytesIO()
         image.resize((width, round(image.height * width / image.width))).save(
@@ -228,8 +242,7 @@ def _export(area, size_mm, bottom_y, stem):
               else bottom_y - world.BOTTOM)
     solid = model.solidify(kinds, bottom)
     scale = size_mm / max(solid.shape)
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
-    path = _MODELS / f"{stem}-{stamp}.stl"
+    path = _MODELS / f"{_stamped(stem)}.stl"
     model.write_stl(solid, scale, path)
     lines = [f"Model: {path}",
              f"Area: x {west} to {west + width - 1}, z {north} to "
@@ -241,8 +254,16 @@ def _export(area, size_mm, bottom_y, stem):
     return path, "\n".join(lines)
 
 
+def _stamped(stem):
+    """Return a new file name, without its ending, made of stem and time."""
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
+    return f"{stem}-{stamp}"
+
+
 async def _preview(path):
     """Return print-mcp's text, with links, and picture of a model.
+
+    A picture too large for LibreChat is made smaller.
 
     Never raises: the model is already saved, so a line says why there is
     no preview instead.
@@ -253,7 +274,10 @@ async def _preview(path):
                                              {"path": str(path)})
         if result.is_error:
             return [f"Preview: none ({result.content[0].text})"]
-        return result.content
+        return [Image(data=await asyncio.to_thread(
+            _small_copy, base64.b64decode(part.data)), format="jpeg")
+                if part.type == "image" and len(part.data) > _MOST_BASE64
+                else part for part in result.content]
     except Exception as err:  # pylint: disable=broad-except
         return [f"Preview: none (print-mcp failed: {err!r})"]
 
@@ -350,6 +374,128 @@ def read_block_map(
     except world.WorldError as err:
         raise ToolError(str(err)) from err
     return blockmap.draw(kinds, west, north, ground_y)
+
+
+def _load_steps(name):
+    """Return the steps of a saved design; ToolError if there is none."""
+    # Any other character could lead out of the folder.
+    if re.fullmatch(r"[\w-]+", name):
+        try:
+            text = (_MODELS / f"{name}.json").read_text(encoding="utf-8")
+            return json.loads(text)["steps"]
+        except FileNotFoundError:
+            pass
+    raise ToolError(f"there is no design {name!r}; read_design lists them")
+
+
+@contextlib.contextmanager
+def _built(steps):
+    """Give the design.Design of steps, and the assets.Assets it uses.
+
+    Raises ToolError if a step is wrong, or for what else design.py, glb.py
+    and assets.py refuse meanwhile.
+    """
+    try:
+        with assets.Assets(_BLUEMAP_FILES) as blocks:
+            yield design.Design(steps, blocks), blocks
+    except (assets.AssetsError, design.DesignError) as error:
+        raise ToolError(str(error)) from error
+
+
+def _clean(name):
+    """Return a name made of small letters, digits and hyphens."""
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "design"
+
+
+def _save_design(name, steps):
+    """Write a design's files; return its GLB's path and a summary.
+
+    Raises ToolError if a step is wrong or there is nothing to see.
+    """
+    path = _MODELS / f"{_stamped(_clean(name))}.glb"
+    with _built(steps) as (built, blocks):
+        glb.write(built, blocks, path)
+    path.with_suffix(".json").write_text(
+        json.dumps({"steps": steps}, indent=0), encoding="utf-8")
+    width, depth, height = built.cells.shape
+    counts = built.counts()
+    used = ", ".join(f"{number} {block}" for block, number in counts[:12])
+    if len(counts) > 12:
+        used += f" and {len(counts) - 12} other kinds"
+    return path, "\n".join([
+        f"Design: {path.stem}",
+        f"Size: {width} east to west, {depth} north to south, {height} high; "
+        "lowest northwest corner at {} {} {}".format(*built.origin),
+        f"Blocks: {used}"])
+
+
+@server.tool(annotations=ToolAnnotations(
+    readOnlyHint=False, destructiveHint=False, openWorldHint=False))
+async def design_model(
+        name: Annotated[str, pydantic.Field(min_length=1, max_length=40)],
+        steps: Annotated[list[str], pydantic.Field(
+            min_length=1, max_length=_MAX_STEPS)],
+        change: str = "") -> list:
+    """Design a house, boat or anything else in Minecraft blocks, in 3D.
+
+    You are the designer: turn the user's wish into steps, done in order,
+    each a line of text in the way of the game's commands:
+
+      fill x1 y1 z1 x2 y2 z2 BLOCK          a box, both corners included
+      cylinder x1 y1 z1 x2 y2 z2 BLOCK      upright, as wide as its box
+      cylinder_x, cylinder_z                the same, lying along x or z
+      ellipsoid x1 y1 z1 x2 y2 z2 BLOCK     a ball or egg that fills the box
+      line x1 y1 z1 x2 y2 z2 BLOCK          a straight or slanted line
+      setblock x y z BLOCK                  one block
+
+    After BLOCK may follow "hollow", a shell with air inside, or "replace
+    OTHER", which changes only blocks of that name. Fill with air to cut
+    openings. x grows to the east, y up and z to the south; negative numbers
+    are fine. No side may be over 128 blocks.
+
+    BLOCK is a name of the game, with its state if needed:
+    oak_stairs[facing=north,half=top], oak_log[axis=x], oak_slab[type=top].
+    Stairs face the way one climbs them, so a roof's south slope has
+    facing=north. A door needs two blocks, [half=lower] and [half=upper], a
+    bed [part=foot] and [part=head]. Fences, walls and panes join and stairs
+    turn corners by themselves.
+
+    To make it good: use a palette of 4 to 8 blocks that go together, a base,
+    corner posts, a roof that hangs over, windows set in, and depth in every
+    wall. A house needs a floor, a door 2 high, rooms at least 3 high and
+    light. Shape a boat's hull layer by layer, narrower at the bow and lower
+    down. Look at the picture that comes back, and correct what is wrong
+    before you show it.
+
+    To change an earlier design, give its name from the reply as change:
+    steps are then added after its own, and it is saved as a new design.
+
+    Returns the design's name, its size and blocks, a picture from the
+    southeast, and links for the user to the picture and to a 3D view with
+    the game's textures. Nothing is built in the world.
+    """
+    if change:
+        steps = _load_steps(change) + steps
+    path, summary = await asyncio.to_thread(_save_design, name, steps)
+    return [summary, *await _preview(path)]
+
+
+@server.tool(annotations=ToolAnnotations(
+    readOnlyHint=True, openWorldHint=False))
+def read_design(name: str = "") -> str:
+    """List the saved designs, or return the steps of one.
+
+    A design can have thousands of steps: the first 500 are returned.
+    """
+    if name:
+        steps = _load_steps(name)
+        if len(steps) > _MOST_SHOWN:
+            steps = [*steps[:_MOST_SHOWN],
+                     f"and {len(steps) - _MOST_SHOWN} more"]
+        return "\n".join(steps)
+    saved = sorted(_MODELS.glob("*.json"),
+                   key=lambda path: path.stat().st_mtime, reverse=True)
+    return "\n".join(path.stem for path in saved) or "No designs yet"
 
 
 if __name__ == "__main__":
