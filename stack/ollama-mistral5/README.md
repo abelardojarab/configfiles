@@ -1,9 +1,11 @@
 # Mistral 5 Nano on ubuntu03
 
-Ollama on ubuntu03 (DGX Spark) serves Mistral 5 Nano, a 95B
+This is the rollback for `ubuntu03/mistral5`, the vLLM service that replaced
+it on 2026-12-26. Ollama is stopped there but still has the model.
+
+Ollama on ubuntu03 (DGX Spark) served Mistral 5 Nano, a 95B
 mixture-of-experts model, as `mistral-5-nano:95b`. It replaced Laguna S 2.1
-on 2026-12-25. Every tool uses that name, or `mistral-5-nano` through
-litellm.
+on 2026-12-25.
 
 The download has a built-in draft head (MTP), which Ollama leaves off. The
 Modelfile turns it on with one drafted token. Measured on 2026-12-25 with 500

@@ -1,0 +1,13 @@
+[Unit]
+Description=Create the GPU's devices before Docker starts the GPU containers
+# udev creates them too, but at about the same moment as Docker starts, and
+# a container whose listed device is missing does not start.
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/nvidia-modprobe -u -m -c 0
+
+[Install]
+WantedBy=multi-user.target

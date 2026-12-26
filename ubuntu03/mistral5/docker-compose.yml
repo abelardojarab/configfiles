@@ -1,0 +1,106 @@
+# Mistral 5 Nano on ubuntu03 (DGX Spark) with vLLM. README.md has the
+# install and rollback steps.
+#
+# The port is open to the home network without a password, like the Ollama
+# servers, for litellm and the Minecraft bots on the Super-Server.
+services:
+  vllm-mistral5:
+    build: .
+    image: vllm-mistral5:20261226
+    container_name: vllm-mistral5
+    restart: unless-stopped
+    ipc: host
+    ports:
+      - "0.0.0.0:8000:8000"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    # Without this list, the container loses the GPU when systemd reloads its
+    # units (any package update may do that): "NVML: Unknown Error".
+    # nvidia-devices.service creates them before Docker starts at boot.
+    devices:
+      - /dev/nvidia0
+      - /dev/nvidiactl
+      - /dev/nvidia-modeset
+      - /dev/nvidia-uvm
+      - /dev/nvidia-uvm-tools
+    volumes:
+      - ./model:/model:ro
+      - ./cache:/cache
+    environment:
+      HF_HUB_OFFLINE: "1"
+      # Compiled kernels, kept so that a restart does not build them again.
+      TRITON_CACHE_DIR: /cache/triton
+      VLLM_CACHE_ROOT: /cache/vllm
+      FLASHINFER_WORKSPACE_BASE: /cache/flashinfer
+      TORCHINDUCTOR_CACHE_DIR: /cache/inductor
+      CUDA_CACHE_PATH: /cache/nv
+      PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+      # From here on, the recipe's default variant, E32: the largest layers
+      # go to 4-bit while loading, and the GB10 kernels replace the generic
+      # ones. The recipe's scripts/start.sh sets the same values.
+      VLLM_ML5_ONLINE_INT4: "1"
+      VLLM_ML5_INT4_LM_HEAD: "1"
+      VLLM_ML5_INT4_GROUP_SIZE: "32"
+      VLLM_ML5_INT4_MSE_CLIP: "1"
+      VLLM_ML5_KEEP_ATTN: "1"
+      VLLM_ML5_KEEP_LATENT: "1"
+      VLLM_ML5_FAST_MOE_ACT: "1"
+      VLLM_ML5_HUMMING_MXFP8_TILE_FIX: "1"
+      VLLM_ML5_HUMMING_MOE_TUNE: sm121_v2
+      VLLM_ML5_FAST_GDP_DECODE: "1"
+      VLLM_ML5_GDP_DECODE_FUSE_GATES: "1"
+      VLLM_ML5_GDP_PREFILL_PACK_QK: "1"
+      VLLM_ML5_GDP_FLA_PREFILL_CHECKPOINT: "1"
+      VLLM_ML5_GDP_PREFILL_FUSE: "1"
+      VLLM_ML5_GDP_PREFILL_ZERO_COPY: "1"
+      VLLM_ML5_GDP_PREFILL_CONV_PACK: "1"
+      VLLM_PARSER_DROP_INFO_CACHE: "1"
+      VLLM_ML5_MTP_SLICE_ROWS: "1"
+      VLLM_ML5_MTP_HEAD_SHORTLIST: >-
+        /opt/recipe/patches/shortlist_union_40704.json
+      VLLM_ML5_DROP_WEIGHT_PAGECACHE: "1"
+      VLLM_DISABLED_KERNELS: "FlashInferCutedslMxfp8LinearKernel,\
+        FlashInferCutlassMxfp8LinearKernel,MarlinMxfp8LinearKernel,\
+        B12xNvFp4W4A16LinearKernel,FlashInferCuteDslNvFp4W4A16LinearKernel,\
+        MarlinNvFp4LinearKernel,MarlinLinearKernel,ConchLinearKernel,\
+        CutlassW4A8LinearKernel,MacheteLinearKernel,B12xMxfp8LinearKernel,\
+        EmulationMxfp8LinearKernel"
+      # Not the recipe's default: 1 writes faster but takes 23 GiB more.
+      VLLM_ML5_SPARSE_W2: "0"
+    # Clients use both names; the second is the old Ollama tag.
+    # TORCH_SDPA: the fork's faster image encoder needs a newer driver than
+    # DGX OS's 580. The sampling values are the ones Mistral recommends, for
+    # requests that set none.
+    command:
+      - /model
+      - --served-model-name
+      - mistral-5-nano
+      - mistral-5-nano:95b
+      - --host=0.0.0.0
+      - --port=8000
+      - --tokenizer-mode=mistral
+      - --config-format=mistral
+      - --load-format=mistral
+      - --reasoning-parser=mistral
+      - --tool-call-parser=mistral
+      - --enable-auto-tool-choice
+      - --enable-prompt-tokens-details
+      - --mm-encoder-attn-backend=TORCH_SDPA
+      - --max-model-len=262144
+      - --max-num-seqs=4
+      - --max-num-batched-tokens=8192
+      - --gpu-memory-utilization=0.65
+      - --speculative-config={"method":"mtp","num_speculative_tokens":2}
+      - --override-generation-config
+      - '{"temperature":1.0,"top_p":1.0,"min_p":0.005}'
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-m", "8", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 900s
