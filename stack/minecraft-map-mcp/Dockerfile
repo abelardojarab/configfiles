@@ -12,7 +12,7 @@ RUN apt-get update \
  && playwright install --with-deps --only-shell chromium \
  && rm -rf /var/lib/apt/lists/*
 COPY assets.py bedrock.py bedrock_blocks.json blockmap.py design.py glb.py \
-     model.py places.py server.py world.py ./
+     model.py places.py placing.py server.py world.py ./
 USER 501:501
 EXPOSE 8000
 CMD ["python3", "-u", "server.py"]

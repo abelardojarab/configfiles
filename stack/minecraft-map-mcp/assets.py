@@ -127,6 +127,7 @@ class Assets:
         self._jar = zipfile.ZipFile(clients[-1])
         self._extra = zipfile.ZipFile(extra)
         version = json.loads(self._jar.read("version.json"))
+        self.data_version = version["world_version"]
         pack = version["pack_version"]["resource_major"]
         overlays = json.loads(self._extra.read("pack.mcmeta"))["overlays"]
         # The last overlay for this version wins, then BlueMap, then the game.

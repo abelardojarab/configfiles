@@ -24,6 +24,11 @@ class ComposeTest(unittest.TestCase):
         for port in self.service["ports"]:
             self.assertRegex(port, r"^127\.0\.0\.1:")
 
+    def test_gets_the_token_for_the_bot_and_no_other_secret(self):
+        self.assertEqual([line for line in self.service["environment"]
+                          if "$" in line],
+                         ["MINECRAFT_MCP_TOKEN=${MINECRAFT_MCP_TOKEN:-}"])
+
     def test_sees_only_its_own_folders_the_blocks_and_the_bots_folder(self):
         self.assertEqual(self.service["volumes"], [
             "~/workspace/agent-files:"
@@ -33,7 +38,9 @@ class ComposeTest(unittest.TestCase):
             "~/containers/minecraft-java/world/dimensions/minecraft/"
             "overworld/region:/region:ro",
             "~/containers/ai-bots:/ai-bots:ro",
-            "~/containers/minecraft-java/bluemap:/bluemap:ro"])
+            "~/containers/minecraft-java/bluemap:/bluemap:ro",
+            "~/containers/minecraft-java/config/worldedit/schematics:"
+            "/schematics"])
 
 
 if __name__ == "__main__":

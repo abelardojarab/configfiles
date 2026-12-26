@@ -52,6 +52,7 @@ class AssetsTest(unittest.TestCase):
         return corners.min(axis=0).tolist(), corners.max(axis=0).tolist()
 
     def test_reads_the_newest_client(self):
+        self.assertEqual(self.blocks.data_version, 4903)
         with tempfile.TemporaryDirectory() as name:
             folder = Path(name)
             with self.assertRaisesRegex(assets.AssetsError, "not downloaded"):

@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import nbtlib  # pylint: disable=import-error
 import numpy
 
 import assets
@@ -211,6 +212,65 @@ class DesignTest(unittest.TestCase):
             "setblock 0 0 0 oak_stairs[facing=south,half=top]").halves()
         self.assertEqual(halves[:, :, 2].tolist(), [[0, 1], [0, 1]])
         self.assertTrue(halves[:, :, 3].all())
+
+    def test_turns_clockwise_with_all_that_points_somewhere(self):
+        built = self._design("setblock 0 0 0 oak_stairs[facing=north]",
+                             "setblock 1 0 0 log[axis=x]",
+                             "setblock 0 0 2 stone",
+                             "setblock 1 0 2 oak_fence", )
+        built.turn(1)
+        self.assertEqual(built.cells.shape, (3, 2, 1))
+        self.assertEqual(built.names()[:, :, 0].tolist(), [
+            ["stone", "oak_fence"], ["air", "air"], ["oak_stairs", "log"]])
+        states = dict(built.palette)
+        self.assertEqual(states["oak_stairs"]["facing"], "east")
+        self.assertEqual(states["log"], {"axis": "z"})
+        self.assertEqual({side for side, value in states["oak_fence"].items()
+                          if value == "true"}, {"north"})
+        # The test checks the module's private helper directly.
+        # pylint: disable-next=protected-access
+        turned = design._turned
+        for key, value, expected in (
+                ("rotation", "14", "2"), ("axis", "y", "y"),
+                ("half", "top", "top"), ("shape", "north_south", "east_west"),
+                ("shape", "east_west", "north_south"),
+                ("shape", "south_east", "south_west"),
+                ("shape", "north_east", "south_east"),
+                ("shape", "ascending_west", "ascending_north"),
+                ("shape", "outer_left", "outer_left"),
+                ("orientation", "up_east", "up_south")):
+            with self.subTest(key=key, value=value):
+                self.assertEqual(turned({key: value}), {key: expected})
+
+    def test_the_schematic_holds_every_block_and_state(self):
+        # More than 128 kinds would need two bytes; so does a long palette.
+        built = self._design("setblock 0 0 0 stone",
+                             "setblock 1 2 3 oak_slab[type=top]")
+        built.palette += [("filler", {"n": str(number)})
+                          for number in range(200)]
+        built.cells[0, 1, 0] = 150
+        path = self.folder / "design.schem"
+        built.write_schematic(path, (7, -8, 9))
+        file = nbtlib.load(path)
+        self.assertEqual(file.root_name, "Schematic")
+        self.assertEqual([int(file[key]) for key in (
+            "Version", "DataVersion", "Width", "Height", "Length",
+            "PaletteMax")], [2, 4903, 2, 3, 4, 203])
+        self.assertEqual(file["Offset"].tolist(), [7, -8, 9])
+        names = {int(index): name for name, index in file["Palette"].items()}
+        data, numbers, shift, number = file["BlockData"], [], 0, 0
+        for byte in data:
+            number |= (int(byte) & 127) << shift
+            shift += 7
+            if int(byte) & 128 == 0:
+                numbers.append(number)
+                shift = number = 0
+        self.assertEqual(len(numbers), 24)
+        self.assertEqual({index: names[number] for index, number
+                          in enumerate(numbers) if number}, {
+                              0: "minecraft:stone",
+                              2: "minecraft:filler[n=147]",
+                              23: "minecraft:oak_slab[type=top]"})
 
 
 if __name__ == "__main__":

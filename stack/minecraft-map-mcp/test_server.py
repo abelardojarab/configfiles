@@ -32,8 +32,10 @@ from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
     ToolError)
 
 import blockmap
+import fake_bot
 import fake_game
 import places
+import placing
 import server
 import test_bedrock
 import world
@@ -474,7 +476,10 @@ class DesignTest(unittest.IsolatedAsyncioTestCase):
             Path(folder.name) / name for name in ("models", "game"))
         for path in (self.models, game):
             path.mkdir()
+        schematics = Path(folder.name) / "schem"
+        schematics.mkdir()
         fake_game.write(game)
+        self.schematics = schematics
         printer = MCPServer("print")
 
         @printer.tool()
@@ -490,9 +495,17 @@ class DesignTest(unittest.IsolatedAsyncioTestCase):
                              for path in self.fetched[source])
 
         self.fetched = {}
+        self.bot = fake_bot.FakeBot(schematics, {})
         for name, value in (("_MODELS", self.models), ("_PRINT", printer),
+                            ("_SCHEMATICS", schematics),
                             ("_BLUEMAP_FILES", game)):
             patch = mock.patch.object(server, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        for name, value in (("_BOT", self.bot.server), ("_WAIT_S", 0.3),
+                            ("_LOAD_S", 0),
+                            ("_STEP_S", 0.01), ("LOCK", asyncio.Lock())):
+            patch = mock.patch.object(placing, name, value)
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -691,6 +704,103 @@ class DesignTest(unittest.IsolatedAsyncioTestCase):
         reply = await self._import()
         self.assertTrue(reply.is_error)
         self.assertIn("is not a structure", reply.content[0].text)
+
+    async def _place(self, name, **more):
+        """Place a design; return the reply's text and the placement."""
+        reply = await self._call("place_design", name=name, **{
+            "x": 10, "y": 64, "z": 20, **more})
+        text = reply.content[0].text
+        return text, text.partition(",")[0].removeprefix("Placed: ")
+
+    async def test_places_a_design_turned_and_takes_it_out(self):
+        design_name, _ = await self._design("fill 0 0 0 2 0 0 stone",
+                                            "setblock 0 1 0 glass")
+        self.assertEqual((await self._call("unplace_design")).content[0].text,
+                         "Nothing is placed")
+        text, name = await self._place(design_name, turn=90)
+        self.assertRegex(name, r"^fishing-boat-\d{8}-\d{6}-\d{3}$")
+        self.assertTrue(text.endswith(
+            ", 4 blocks changed\nBox: x 10 to 10, y 64 to 65, z 20 to 22"))
+        # The west end now lies in the north.
+        self.assertEqual(self.bot.blocks[10, 65, 20], "glass")
+        self.assertEqual(self.bot.blocks[10, 64, 22], "stone")
+        listing = await self._call("unplace_design")
+        self.assertEqual(
+            listing.content[0].text,
+            f"{name}: {design_name} at 10 64 20, size 1 by 2 by 3")
+        reply = await self._call("unplace_design", placement=name)
+        self.assertRegex(
+            reply.content[0].text,
+            rf"^Took out {name}, 4 blocks .*load removed-{name}-.*schem and")
+        self.assertEqual(set(self.bot.blocks.values()), {"air"})
+        reply = await self._call("unplace_design", placement=name)
+        self.assertIn("nothing called", reply.content[0].text)
+
+    async def test_a_refused_placement_leaves_no_trace(self):
+        self.bot.blocks[10, 64, 20] = "stone_bricks"
+        design_name, _ = await self._design("fill 0 0 0 2 0 0 stone")
+        text, _ = await self._place(design_name)
+        self.assertIn("1 stone_bricks. Nothing was changed", text)
+        self.assertEqual(list(self.schematics.iterdir()), [])
+        text, name = await self._place(design_name, replace_blocks=True)
+        self.assertIn(", 3 blocks changed", text)
+        await self._call("unplace_design", placement=name)
+        self.assertEqual(self.bot.blocks[10, 64, 20], "stone_bricks")
+
+    async def test_a_placement_that_fails_halfway_can_be_taken_out(self):
+        design_name, _ = await self._design("fill 0 0 0 2 0 0 stone")
+        self.bot.broken = ("//paste",)
+        text, _ = await self._place(design_name)
+        self.assertRegex(text, "unplace_design takes out fishing-boat-")
+        self.bot.blocks[10, 64, 20] = "stone"  # As far as it came.
+        name = text.split()[-1]
+        reply = await self._call("unplace_design", placement=name)
+        self.assertIn("did not change", reply.content[0].text)
+        self.bot.broken = ()
+        reply = await self._call("unplace_design", placement=name)
+        self.assertRegex(reply.content[0].text, "1 blocks changed")
+        self.assertEqual(self.bot.blocks[10, 64, 20], "air")
+
+    async def test_does_one_change_at_a_time(self):
+        design_name, _ = await self._design("fill 0 0 0 2 0 0 stone")
+        _, name = await self._place(design_name)
+        replies = await asyncio.gather(*(
+            self._call("unplace_design", placement=name) for _ in range(2)))
+        self.assertEqual(sorted(reply.is_error for reply in replies),
+                         [False, True])
+        self.assertIn("nothing called", "".join(
+            reply.content[0].text for reply in replies))
+
+    async def test_a_copy_of_another_place_leaves_no_trace(self):
+        self.bot.corners["//pos2"] = (10, 64, 20)
+        self.bot.broken = ("//pos2",)
+        design_name, _ = await self._design("fill 0 0 0 2 0 0 stone")
+        text, _ = await self._place(design_name)
+        self.assertRegex(text, "nothing was changed$")
+        self.assertEqual(list(self.schematics.iterdir()), [])
+
+    async def test_takes_out_the_last_of_two_that_overlap_first(self):
+        design_name, _ = await self._design("fill 0 0 0 2 0 0 stone")
+        _, first = await self._place(design_name)
+        await self._place(design_name, x=13)
+        _, over = await self._place(design_name, y=63, x=12, turn=270)
+        self.assertFalse(server._overlaps(
+            *(server._placements()[name] for name in (first, over))))
+        _, over = await self._place(design_name, x=12, replace_blocks=True)
+        reply = await self._call("unplace_design", placement=first)
+        self.assertIn(f"{over} was placed over it", reply.content[0].text)
+        for name in (over, first):
+            reply = await self._call("unplace_design", placement=name)
+            self.assertFalse(reply.is_error)
+
+    async def test_refuses_a_place_outside_the_world(self):
+        name, _ = await self._design("line 0 0 0 0 2 0 stone")
+        for height, refused in ((-65, True), (-64, False), (317, False),
+                                (318, True)):
+            with self.subTest(height=height):
+                text, _ = await self._place(name, y=height)
+                self.assertEqual("the world goes from y -64 to 319" in text,
+                                 refused)
 
 
 class BlockMapTest(unittest.IsolatedAsyncioTestCase):

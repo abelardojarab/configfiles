@@ -1990,7 +1990,7 @@ services:
     # kept off the home network. From the world save it also draws an area
     # as text, and exports one as a 3D model, which print-mcp draws and
     # shares. New buildings are designed in it too, block by block, or
-    # brought in from Bedrock.
+    # brought in from Bedrock, and BotBuilder places them in the world.
     build: ./minecraft-map-mcp
     container_name: minecraft-map-mcp
     restart: unless-stopped
@@ -2017,6 +2017,8 @@ services:
       - HOME=/tmp
       # NumPy would start a thread for each core, against pids_limit.
       - OPENBLAS_NUM_THREADS=1
+      # To have BotBuilder place designs in the world.
+      - MINECRAFT_MCP_TOKEN=${MINECRAFT_MCP_TOKEN:-}
     volumes:
       - ~/workspace/agent-files:/home/abelardojara/workspace/agent-files
       - ~/workspace/3d-print/models:/home/abelardojara/workspace/3d-print/models
@@ -2029,6 +2031,8 @@ services:
       # The game's models and textures, which BlueMap downloads. The whole
       # folder, as the jar's name changes with the game's version.
       - ~/containers/minecraft-java/bluemap:/bluemap:ro
+      # For WorldEdit: designs to paste, and what stood in their place.
+      - ~/containers/minecraft-java/config/worldedit/schematics:/schematics
 
   # ViaProxy: protocol translator for the ai-bots and minecraft-mcp (26.1
   # client -> 26.2 server), on the docker network, and for Geyser on

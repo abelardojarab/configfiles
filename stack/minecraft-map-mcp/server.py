@@ -14,6 +14,7 @@ What is not built yet, a caller designs in steps, which design.py turns into
 blocks. glb.py makes a view of them with the game's textures (assets.py),
 and model.py a solid to print. bedrock.py brings in structures from the
 Bedrock edition.
+placing.py puts designs into the world and takes them out.
 """
 # The host's pylint predates Python 3.12, which the image runs.
 # pylint: disable=no-member,unsubscriptable-object
@@ -26,6 +27,7 @@ import io
 import json
 import math
 import re
+import time
 from pathlib import Path
 from typing import Annotated
 from typing import Literal
@@ -49,6 +51,7 @@ import design
 import glb
 import model
 import places
+import placing
 import world
 
 _BLUEMAP = "http://minecraft-java:8100/"
@@ -59,6 +62,7 @@ _MODELS = Path("/home/abelardojara/workspace/3d-print/models")
 _REGIONS = Path("/region")
 _BOTS = Path("/ai-bots")
 _BLUEMAP_FILES = Path("/bluemap")
+_SCHEMATICS = Path("/schematics")
 _MAX_STEPS = 2000  # In one call.
 _MOST_SHOWN = 500  # Steps of a design, in a reply.
 _MAX_SIDE = 256  # Blocks: about 650,000 triangles for the city.
@@ -128,6 +132,8 @@ server = MCPServer("minecraft-map", instructions=(
     "else in blocks with design_model, brings in Bedrock's structure files "
     "with import_structure, and makes them printable with "
     "print_design. Always give the user the links they return. "
+    "place_design builds a design in the world, and unplace_design takes it "
+    "out again. "
     "For exact coordinates, like a building's edges, use read_block_map. "
     "The print server slices and prints a model."))
 
@@ -593,6 +599,123 @@ async def import_structure(source: str, name: str = "") -> list:
     except (assets.AssetsError, bedrock.BedrockError) as error:
         raise ToolError(str(error)) from error
     return [summary, *await _preview(path)]
+
+
+def _placements():
+    """Return {name: record} of what stands in the world, the oldest first."""
+    records = {path.stem.removeprefix("placed-"): json.loads(
+        path.read_text(encoding="utf-8"))
+               for path in _SCHEMATICS.glob("placed-*.json")}
+    return dict(sorted(records.items(), key=lambda item: item[1]["made"]))
+
+
+def _overlaps(one, other):
+    """Return whether two records of _placements share a block."""
+    return all(one["low"][axis] < other["low"][axis] + other["size"][axis]
+               and other["low"][axis] < one["low"][axis] + one["size"][axis]
+               for axis in range(3))
+
+
+@server.tool(annotations=ToolAnnotations(
+    readOnlyHint=False, destructiveHint=True, openWorldHint=False))
+async def place_design(
+        name: str, x: int, y: int, z: int, turn: Literal[0, 90, 180, 270] = 0,
+        clear_space: bool = False, replace_blocks: bool = False) -> str:
+    """Build a design in the family's Minecraft world, at once.
+
+    Call it only when the user asked to place this design, at a place the
+    user knows of. x, y and z are where its lowest northwest corner goes: y
+    is the height of its lowest layer, so a floor in place of the grass goes
+    where the grass is. read_block_map shows heights and free ground, and
+    find_places what is near. turn is in degrees, clockwise from above.
+
+    Air in the design changes nothing, unless clear_space empties the whole
+    box, for example inside a hill. If blocks are in the way, it changes
+    nothing and says which. Tell the user, and set replace_blocks only when
+    the user agrees: the family builds there too.
+
+    What stood there is saved first, so unplace_design can take the design
+    out again at any time. BotBuilder, whom others may be using, flies there
+    for some seconds and back.
+
+    Returns the placement's name, for unplace_design, and its box.
+    """
+    def prepare():
+        with _built(_load_steps(name)) as (built, _):
+            built.turn(turn // 90)
+        east, south, height = built.cells.shape
+        if y < world.BOTTOM or y + height > world.BOTTOM + world.HEIGHT:
+            raise ToolError(f"the world goes from y {world.BOTTOM} to "
+                            f"{world.BOTTOM + world.HEIGHT - 1}, and the "
+                            f"design is {height} high")
+        # The design's name ends in the time it was made.
+        placement = _stamped(re.sub(r"(-\d+){3}$", "", name))
+        source = _SCHEMATICS / f"placed-{placement}.schem"
+        built.write_schematic(source, (x, y, z))
+        return placement, source, built.names(), (east, height, south)
+
+    async with placing.LOCK:
+        placement, source, names, size = await asyncio.to_thread(prepare)
+        record = source.with_suffix(".json")
+        # Before the change, so that it is known if this stops halfway.
+        record.write_text(json.dumps(
+            {"design": name, "low": [x, y, z], "size": size,
+             "made": time.time_ns()}), encoding="utf-8")
+        backup = _SCHEMATICS / f"before-{placement}.schem"
+        try:
+            count = await placing.place(
+                source, backup, (x, y, z), names, clear=clear_space,
+                force=replace_blocks)
+        except placing.PlacingError as error:
+            if not backup.exists():
+                record.unlink()
+                source.unlink()
+                raise ToolError(str(error)) from error
+            raise ToolError(f"{error}. If a part of it stands there, "
+                            f"unplace_design takes out {placement}") from error
+    return "\n".join([
+        f"Placed: {placement}, {count} blocks changed",
+        f"Box: x {x} to {x + size[0] - 1}, y {y} to {y + size[1] - 1}, "
+        f"z {z} to {z + size[2] - 1}"])
+
+
+@server.tool(annotations=ToolAnnotations(
+    readOnlyHint=False, destructiveHint=True, openWorldHint=False))
+async def unplace_design(placement: str = "") -> str:
+    """Take a placed design out of the world and put back what stood there.
+
+    placement is the name that place_design returned. Without one it changes
+    nothing and lists what is placed. Anything built, changed or put into
+    chests in its box since then goes too: ask the user first. It is saved
+    in a file, which the reply names.
+    """
+    async with placing.LOCK:
+        placed = _placements()
+        if not placement:
+            return "\n".join(
+                f"{name}: {record['design']} at "
+                f"{' '.join(map(str, record['low']))}, size "
+                f"{' by '.join(map(str, record['size']))}"
+                for name, record in placed.items()) or "Nothing is placed"
+        if placement not in placed:
+            raise ToolError(f"nothing called {placement!r} is placed; without "
+                            "a name, unplace_design lists what is")
+        record, names = placed[placement], list(placed)
+        for later in names[names.index(placement) + 1:]:
+            if _overlaps(record, placed[later]):
+                raise ToolError(f"{later} was placed over it later: take that "
+                                "out first")
+        copy = _SCHEMATICS / f"{_stamped('removed-' + placement)}.schem"
+        try:
+            count = await placing.restore(
+                _SCHEMATICS / f"before-{placement}.schem", copy, record["low"])
+        except placing.PlacingError as error:
+            raise ToolError(str(error)) from error
+        path = _SCHEMATICS / f"placed-{placement}.json"
+        path.rename(path.with_name(f"removed-{placement}.json"))
+    return (f"Took out {placement}, {count} blocks changed. An operator can "
+            f"bring back what was there with //schem load {copy.name} and "
+            "//paste -o")
 
 
 if __name__ == "__main__":

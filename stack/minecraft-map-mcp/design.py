@@ -7,6 +7,7 @@ a design short, and nothing in it is run as a program.
 import math
 import re
 
+import nbtlib  # pylint: disable=import-error
 import numpy
 from scipy import ndimage  # pylint: disable=import-error
 
@@ -26,6 +27,27 @@ _JOINS = {"fence": re.compile(r".*_fence"),
 
 class DesignError(Exception):
     """Says which step of a design is wrong, and how."""
+
+
+def _turned(state):
+    """Return a block's state after a quarter turn clockwise."""
+    def side(word):
+        if word in _CLOCKWISE:
+            return _CLOCKWISE[(_CLOCKWISE.index(word) + 1) % 4]
+        return word
+
+    turned = {}
+    for key, value in state.items():
+        words = [side(word) for word in value.split("_")]
+        if key == "axis":
+            words = [{"x": "z", "z": "x"}.get(value, value)]
+        elif key == "rotation":
+            words = [str((int(value) + 4) % 16)]
+        elif key == "shape" and words[0] in ("east", "west", "south"):
+            # A rail's name starts with north or south, or is east_west.
+            words.sort(key=("north", "south", "east", "west").index)
+        turned[side(key)] = "_".join(words)
+    return turned
 
 
 def _ball(size, flat=None):
@@ -277,3 +299,45 @@ class Design:
         cells = kinds[self.cells].transpose(0, 3, 1, 4, 2, 5)
         cells = cells.reshape(2 * east, 2 * south, 2 * height)
         return numpy.pad(cells, ((0, 0), (0, 0), (2, 0)))
+
+    def names(self):
+        """Return the names of the blocks, by [x, z, y]."""
+        return numpy.array([name for name, _ in self.palette],
+                           object)[self.cells]
+
+    def turn(self, quarters):
+        """Turn the design clockwise, seen from above."""
+        for _ in range(quarters):
+            self.cells = self.cells.transpose(1, 0, 2)[::-1]
+            self.palette = [(name, _turned(state))
+                            for name, state in self.palette]
+
+    def write_schematic(self, path, corner):
+        """Write the design to a .schem file, which WorldEdit can paste.
+
+        https://github.com/SpongePowered/Schematic-Specification describes
+        it, version 2. "//paste" puts the lowest northwest corner at the
+        player, and "//paste -o" at corner, given as x, y, z.
+        """
+        names = [assets.write(*block) for block in self.palette]
+        data = bytearray()
+        for index in self.cells.transpose(2, 1, 0).ravel().tolist():
+            while index > 127:  # Seven bits a byte, the lowest first.
+                data.append(index & 127 | 128)
+                index >>= 7
+            data.append(index)
+        width, length, height = self.cells.shape
+        nbtlib.File({
+            "Version": nbtlib.Int(2),
+            "DataVersion": nbtlib.Int(self._blocks.data_version),
+            "Width": nbtlib.Short(width), "Height": nbtlib.Short(height),
+            "Length": nbtlib.Short(length),
+            "Offset": nbtlib.IntArray(corner),
+            "PaletteMax": nbtlib.Int(len(names)),
+            "Palette": nbtlib.Compound({
+                f"minecraft:{name}": nbtlib.Int(index)
+                for index, name in enumerate(names)}),
+            "BlockData": nbtlib.ByteArray(
+                numpy.frombuffer(bytes(data), "i1")),
+            "BlockEntities": nbtlib.List[nbtlib.Compound]([]),
+        }, gzipped=True, root_name="Schematic").save(path)
