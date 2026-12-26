@@ -1,10 +1,12 @@
 #!/bin/sh
-# Aider on ubuntu03's Ollama mistral-5-nano, as the host's aider-mistral5.
+# Aider on Mistral 5 Nano, ubuntu03's vLLM, through litellm, as the
+# host's aider-mistral5.
 #
 # --no-show-model-warnings: the model is not in aider's known-models
 # list, so without it every run stops at an interactive "Open
 # documentation url?" prompt. --no-detect-urls: keeps a model from making
 # aider fetch every URL-like string it writes into the chat.
-export OLLAMA_API_BASE="http://192.168.3.13:11434"
-exec aider --model "ollama_chat/mistral-5-nano:95b" \
+export OPENAI_API_BASE="http://litellm-claude-proxy:4000/v1"
+export OPENAI_API_KEY="${LITELLM_MASTER_KEY:?set in docker-compose.yml}"
+exec aider --model openai/mistral-5-nano \
   --no-show-model-warnings --no-detect-urls "$@"

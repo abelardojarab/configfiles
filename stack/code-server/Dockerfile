@@ -519,8 +519,8 @@ RUN python3 -m venv /opt/aider \
 # reaches its proxy or API here.
 COPY --chmod=0755 aider-gemini aider-opus aider-copilot /usr/local/bin/
 
-# aider-mistral5 and aider-qwen, aider on the Ollama models,
-# aider-glimmer, on llama.cpp's Muse Glimmer 1.5 through litellm, and
+# aider-qwen, aider on thunderx2's Ollama, aider-glimmer and
+# aider-mistral5, on Muse Glimmer 1.5 and Mistral 5 Nano through litellm, and
 # aider-orchestrator under the four names it picks its planner and
 # editor models from, as on the host; see each script.
 COPY --chmod=0755 aider-glimmer aider-mistral5 aider-qwen \
@@ -531,7 +531,7 @@ RUN cd /usr/local/bin \
     done
 
 # Claude Code wrappers, as on the host: claude-qwen and claude-mistral5 on
-# litellm's Ollama models, and claude-orchestrator under the five names
+# litellm's local models, and claude-orchestrator under the five names
 # it picks its orchestrator agent from. claude-agents-json passes them
 # their subagents. They read ~/.claude in /config; see each script.
 COPY --chmod=0755 claude-qwen claude-mistral5 claude-orchestrator \

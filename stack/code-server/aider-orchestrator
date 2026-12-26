@@ -8,10 +8,12 @@
 #     OPENAI_API_BASE, so both go through litellm.
 #   glimmer: Muse Glimmer 1.5 (llama.cpp on the RTX 4090) plans and
 #     vLLM's qwen3.8-27b edits, both through litellm for the same reason.
-#   mistral5, qwen: Ollama's mistral-5-nano or thunderx2's qwen4:35b-a3b
-#     plans, and local vLLM's qwen3.8-27b edits. qwen4:35b-a3b reads its
-#     num_ctx, num_predict and window from ~/.aider.model.settings.yml
-#     and ~/.aider.model.metadata.json, as in aider-qwen.
+#   mistral5: Mistral 5 Nano (ubuntu03's vLLM) plans and the local vLLM's
+#     qwen3.8-27b edits, both through litellm for the same reason.
+#   qwen: thunderx2's Ollama qwen4:35b-a3b plans, and local vLLM's
+#     qwen3.8-27b edits. qwen4:35b-a3b reads its num_ctx, num_predict and
+#     window from ~/.aider.model.settings.yml and
+#     ~/.aider.model.metadata.json, as in aider-qwen.
 #
 # --yes-always: runs unattended under -m/--message instead of hanging on
 # a y/n prompt. --no-show-model-warnings: neither model is in aider's
@@ -30,17 +32,17 @@ case "$name" in
     export OPENAI_API_KEY="${LITELLM_MASTER_KEY:?set in docker-compose.yml}"
     set -- --model openai/muse-glimmer-1.5 \
       --editor-model openai/qwen3.8-27b "$@" ;;
-  aider-orchestrator-mistral5 | aider-orchestrator-qwen)
-    if [ "$name" = aider-orchestrator-mistral5 ]; then
-      export OLLAMA_API_BASE="http://192.168.3.13:11434"
-      set -- --model "ollama_chat/mistral-5-nano:95b" "$@"
-    else
-      export OLLAMA_API_BASE="http://100.93.48.70:11434"
-      set -- --model "ollama_chat/qwen4:35b-a3b" "$@"
-    fi
+  aider-orchestrator-mistral5)
+    export OPENAI_API_BASE="http://litellm-claude-proxy:4000/v1"
+    export OPENAI_API_KEY="${LITELLM_MASTER_KEY:?set in docker-compose.yml}"
+    set -- --model openai/mistral-5-nano \
+      --editor-model openai/qwen3.8-27b "$@" ;;
+  aider-orchestrator-qwen)
+    export OLLAMA_API_BASE="http://100.93.48.70:11434"
     export OPENAI_API_BASE="http://vllm:8000/v1"
     export OPENAI_API_KEY=not-needed  # vLLM checks no key
-    set -- --editor-model openai/qwen3.8-27b "$@" ;;
+    set -- --model "ollama_chat/qwen4:35b-a3b" \
+      --editor-model openai/qwen3.8-27b "$@" ;;
   *)
     echo "$name: run it as aider-orchestrator-astra, -glimmer," \
       "-mistral5 or -qwen" >&2

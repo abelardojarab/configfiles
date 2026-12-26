@@ -19,7 +19,6 @@ _STUB = """#!/bin/sh
 """
 _ARCHITECT = ("aider --architect --yes-always --no-show-model-warnings "
               "--no-detect-urls")
-_UBUNTU03 = "http://192.168.3.13:11434"
 _THUNDERX2 = "http://100.93.48.70:11434"
 _LITELLM = "http://litellm-claude-proxy:4000/v1"
 _VLLM = "http://vllm:8000/v1"
@@ -73,20 +72,19 @@ class AiderWrapperTest(unittest.TestCase):
              f"{_ARCHITECT} --model openai/muse-glimmer-1.5 {editor} hi",
              f"openai={_LITELLM} key=k ollama="),
             ("aider-orchestrator-mistral5",
-             f"{_ARCHITECT} {editor} "
-             "--model ollama_chat/mistral-5-nano:95b hi",
-             f"openai={_VLLM} key=not-needed ollama={_UBUNTU03}"),
+             f"{_ARCHITECT} --model openai/mistral-5-nano {editor} hi",
+             f"openai={_LITELLM} key=k ollama="),
             ("aider-orchestrator-qwen",
-             f"{_ARCHITECT} {editor} --model ollama_chat/qwen4:35b-a3b hi",
+             f"{_ARCHITECT} --model ollama_chat/qwen4:35b-a3b {editor} hi",
              f"openai={_VLLM} key=not-needed ollama={_THUNDERX2}"),
             ("aider-glimmer",
              "aider --model openai/muse-glimmer-1.5 "
              "--no-show-model-warnings --no-detect-urls hi",
              f"openai={_LITELLM} key=k ollama="),
             ("aider-mistral5",
-             "aider --model ollama_chat/mistral-5-nano:95b "
+             "aider --model openai/mistral-5-nano "
              "--no-show-model-warnings --no-detect-urls hi",
-             f"openai= key= ollama={_UBUNTU03}"),
+             f"openai={_LITELLM} key=k ollama="),
             ("aider-qwen",
              "aider --model ollama_chat/qwen4:35b-a3b "
              "--no-show-model-warnings --no-detect-urls hi",
@@ -100,7 +98,8 @@ class AiderWrapperTest(unittest.TestCase):
 
     def test_the_litellm_wrappers_need_the_master_key(self):
         names = ("aider-orchestrator-astra", "aider-orchestrator-glimmer",
-                 "aider-glimmer")
+                 "aider-orchestrator-mistral5", "aider-glimmer",
+                 "aider-mistral5")
         for name, key in itertools.product(names, (None, "")):
             with self.subTest(name=name, key=key):
                 code, log = self.run_as(name, LITELLM_MASTER_KEY=key)

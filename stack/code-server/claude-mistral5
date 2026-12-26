@@ -1,5 +1,5 @@
 #!/bin/sh
-# Claude Code on ubuntu03's Ollama mistral-5-nano, as the host's
+# Claude Code on ubuntu03's vLLM mistral-5-nano, as the host's
 # claude-mistral5 runs it, through litellm-claude-proxy on the stack's
 # network.
 #
@@ -15,7 +15,7 @@
 # Anthropic model, which this proxy does not serve; manual asks instead.
 #
 # CLAUDE_CODE_MAX_CONTEXT_TOKENS: Claude Code does not know the model and
-# would assume 200k; 262144 is ubuntu03's OLLAMA_CONTEXT_LENGTH.
+# would assume 200k; 262144 is ubuntu03's --max-model-len.
 export CLAUDE_CODE_MAX_CONTEXT_TOKENS=262144
 export ANTHROPIC_BASE_URL="http://litellm-claude-proxy:4000"
 export ANTHROPIC_AUTH_TOKEN="${LITELLM_MASTER_KEY:?set in docker-compose.yml}"
