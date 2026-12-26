@@ -12,7 +12,8 @@ blockmap.py draws the same blocks as text, for their coordinates.
 
 What is not built yet, a caller designs in steps, which design.py turns into
 blocks. glb.py makes a view of them with the game's textures (assets.py),
-and model.py a solid to print.
+and model.py a solid to print. bedrock.py brings in structures from the
+Bedrock edition.
 """
 # The host's pylint predates Python 3.12, which the image runs.
 # pylint: disable=no-member,unsubscriptable-object
@@ -42,6 +43,7 @@ from mcp.types import ToolAnnotations  # pylint: disable=import-error
 from playwright import async_api  # pylint: disable=import-error
 
 import assets
+import bedrock
 import blockmap
 import design
 import glb
@@ -65,6 +67,7 @@ _SIDE = 48  # For a point with nothing to tell its size.
 _REACH = 64  # How far around a point to look for its building's walls.
 _MARGIN = 3  # Blocks of ground to show around a building.
 _PREVIEW_S = 120  # For print-mcp to draw a model and upload it.
+_FETCH_S = 130  # For print-mcp to fetch a file; its own limit is 120.
 # Two lines of the printer's 0.4 mm nozzle. A thinner wall prints badly.
 _THINNEST_MM = 0.8
 _SIZE = {"width": 1920, "height": 1080}
@@ -122,7 +125,8 @@ server = MCPServer("minecraft-map", instructions=(
     "Takes pictures of the family Minecraft server from above, of the city "
     "or of any coordinates, and exports a building, by name, or an area as "
     "a 3D model to view or print. Designs new buildings, boats or anything "
-    "else in blocks with design_model, and makes them printable with "
+    "else in blocks with design_model, brings in Bedrock's structure files "
+    "with import_structure, and makes them printable with "
     "print_design. Always give the user the links they return. "
     "For exact coordinates, like a building's edges, use read_block_map. "
     "The print server slices and prints a model."))
@@ -535,6 +539,59 @@ async def print_design(
             2 * scale, "a larger size_mm")])
 
     path, summary = await asyncio.to_thread(export)
+    return [summary, *await _preview(path)]
+
+
+@server.tool(annotations=ToolAnnotations(
+    readOnlyHint=False, destructiveHint=False, openWorldHint=True))
+async def import_structure(source: str, name: str = "") -> list:
+    """Bring in a structure from Minecraft Bedrock, as a design, in 3D.
+
+    source is a .mcstructure file, which a structure block exports in
+    Bedrock on Windows, or a zip with one: its name in the "3D Prints" folder
+    in Nextcloud, where the user puts it, or a direct link. name is what to
+    call the design; without it, the file's name.
+
+    It becomes a design like those of design_model, and every tool that
+    takes a design's name takes its name too. What is written on signs, what
+    is in chests, and creatures are left out. No side may be over 128 blocks.
+
+    Returns what design_model does, and which blocks the server's version
+    of the game does not have. Nothing is built in the world.
+    """
+    try:
+        async with asyncio.timeout(_FETCH_S), mcp.Client(_PRINT) as printer:
+            result = await printer.call_tool("fetch_model",
+                                             {"source": source})
+    except Exception as error:  # pylint: disable=broad-except
+        raise ToolError(f"print-mcp, which fetches it, failed: {error!r}"
+                        ) from error
+    text = result.content[0].text
+    if result.is_error:
+        raise ToolError(text)
+    found = [Path(line.removeprefix("Saved: ")) for line in text.splitlines()
+             if line.endswith(".mcstructure")]
+    if len(found) != 1:
+        raise ToolError(f"{source} holds {len(found)} .mcstructure files, "
+                        "not one")
+
+    def convert():
+        with assets.Assets(_BLUEMAP_FILES) as blocks:
+            steps, missing = bedrock.steps(found[0], blocks)
+        left_out = "Left out, as the server has no such blocks: " + (
+            ", ".join(f"{number} {block}" for block, number
+                      in missing.most_common()))
+        if not steps and missing:
+            raise ToolError(f"nothing is left of it. {left_out}")
+        path, summary = _save_design((name or Path(source).stem)[:40], steps)
+        if missing:
+            summary += f"\n{left_out}"
+        return path, summary
+
+    try:
+        path, summary = await asyncio.to_thread(convert)
+    except (assets.AssetsError, bedrock.BedrockError) as error:
+        raise ToolError(str(error)) from error
     return [summary, *await _preview(path)]
 
 

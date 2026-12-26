@@ -1989,7 +1989,8 @@ services:
     # (minecraft-map-mcp/server.py). playwright-mcp cannot do this: it is
     # kept off the home network. From the world save it also draws an area
     # as text, and exports one as a 3D model, which print-mcp draws and
-    # shares. New buildings are designed in it too, block by block.
+    # shares. New buildings are designed in it too, block by block, or
+    # brought in from Bedrock.
     build: ./minecraft-map-mcp
     container_name: minecraft-map-mcp
     restart: unless-stopped

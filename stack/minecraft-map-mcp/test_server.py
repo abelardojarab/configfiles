@@ -35,6 +35,7 @@ import blockmap
 import fake_game
 import places
 import server
+import test_bedrock
 import world
 
 # What server.py uses of BlueMap 5.30, by the same names. The part of the
@@ -481,6 +482,14 @@ class DesignTest(unittest.IsolatedAsyncioTestCase):
             return [f"3D view of {Path(path).name}",
                     Image(data=b"png", format="png")]
 
+        @printer.tool()
+        def fetch_model(source: str) -> str:
+            if source not in self.fetched:
+                raise ToolError(f"Nextcloud has no {source} there")
+            return "\n".join(f"Saved: {path}"
+                             for path in self.fetched[source])
+
+        self.fetched = {}
         for name, value in (("_MODELS", self.models), ("_PRINT", printer),
                             ("_BLUEMAP_FILES", game)):
             patch = mock.patch.object(server, name, value)
@@ -617,6 +626,71 @@ class DesignTest(unittest.IsolatedAsyncioTestCase):
         reply = await self._call("read_design", name=name)
         self.assertEqual(reply.content[0].text.splitlines(),
                          steps[:500] + ["and 1 more"])
+
+    def _structure(self, *names):
+        """Have print-mcp fetch a row of blocks as My House.mcstructure."""
+        path = self.models / "My House.mcstructure"
+        test_bedrock.write(path, [len(names), 1, 1],
+                           [(name, {}) for name in names],
+                           list(range(len(names))))
+        self.fetched = {path.name: [path]}
+        return path
+
+    async def _import(self, source="My House.mcstructure", **more):
+        return await self._call("import_structure", source=source, **more)
+
+    async def test_imports_a_structure_as_a_design(self):
+        path = self._structure("stone", "yellow_wool", "yellow_wool")
+        self.fetched["one.zip"] = [path, self.models / "readme.stl"]
+        for source, name, start in (
+                (path.name, "", "my-house-"), ("one.zip", "Barn", "barn-")):
+            with self.subTest(source=source):
+                reply = await self._import(source, name=name)
+                text = reply.content[0].text
+                self.assertRegex(text, f"^Design: {start}")
+                self.assertRegex(text, "Left out, .*: 2 yellow_wool$")
+                self.assertRegex(reply.content[1].text, f"view of {start}")
+
+    async def test_import_cuts_a_long_name_and_tells_only_what_is_missing(
+            self):
+        self._structure("stone")
+        reply = await self._import(name="A" * 60)
+        self.assertRegex(reply.content[0].text, "^Design: a{40}-2")
+        self.assertNotIn("Left out", reply.content[0].text)
+
+    async def test_import_wants_one_structure_that_print_mcp_can_fetch(self):
+        path = self._structure("stone")
+        self.fetched.update({"two.zip": [path] * 2,
+                             "part.stl": [self.models / "part.stl"]})
+        for source, reason in (("two.zip", "holds 2 .mc"),
+                               ("part.stl", "holds 0 .mc"),
+                               ("gone", "has no gone there")):
+            with self.subTest(source=source):
+                reply = await self._import(source)
+                self.assertTrue(reply.is_error)
+                self.assertIn(reason, reply.content[0].text)
+        with mock.patch.object(server, "_PRINT", "http://127.0.0.1:9/mcp"):
+            reply = await self._import()
+        self.assertTrue(reply.is_error)
+        self.assertIn("print-mcp, which fetches", reply.content[0].text)
+
+    async def test_import_says_why_nothing_comes_of_a_structure(self):
+        for name, reason in (
+                ("air", "the design has no blocks$"),
+                ("yellow_wool", "nothing is left of it. .*: 1 yellow_wool$")):
+            with self.subTest(name=name):
+                self._structure(name)
+                reply = await self._import()
+                self.assertTrue(reply.is_error)
+                self.assertRegex(reply.content[0].text, reason)
+        with mock.patch.object(server, "_BLUEMAP_FILES", self.models):
+            reply = await self._import()
+        self.assertTrue(reply.is_error)
+        self.assertRegex(reply.content[0].text, "BlueMap has not downloaded")
+        self._structure("stone").write_text("x", encoding="utf-8")
+        reply = await self._import()
+        self.assertTrue(reply.is_error)
+        self.assertIn("is not a structure", reply.content[0].text)
 
 
 class BlockMapTest(unittest.IsolatedAsyncioTestCase):

@@ -49,6 +49,12 @@ def _bare(name):
     return name.removeprefix("minecraft:")
 
 
+def write(name, state):
+    """Return a block as text, as the game writes it."""
+    pairs = ",".join(f"{key}={value}" for key, value in sorted(state.items()))
+    return f"{name}[{pairs}]" if pairs else name
+
+
 def _turn(axis, degrees):
     """Return the matrix that turns by degrees around axis 0, 1 or 2."""
     cos, sin = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
