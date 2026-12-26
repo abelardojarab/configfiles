@@ -1815,7 +1815,12 @@ services:
       # Pinned 2026-09-18 (was LATEST): the ai-bots' ViaProxy is told --target-version 26.2 and the Fabric mods
       # below are resolved for it; a silent bump to the next release would break both until they catch up.
       - VERSION=26.2
-      - MEMORY=6G
+      # 2026-12-26: view distance 10 -> 14 (players see farther; land
+      # pre-generated with Chunky, radius 2500), memory 6G -> 8G for it;
+      # simulation stays 10 (CPU)
+      - MEMORY=8G
+      - VIEW_DISTANCE=14
+      - SIMULATION_DISTANCE=10
       # Explicit UID/GID so files this container creates are owned by
       # abelardojara (501:501) rather than whichever host account happens
       # to already sit at the default uid 1000 on this machine.
