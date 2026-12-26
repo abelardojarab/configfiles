@@ -119,7 +119,10 @@ def _nc_request(method, url, data=None, headers=None):
 
 
 def _share(path):
-    """Upload a file from _OUT_DIR to Nextcloud and return its link line.
+    """Upload a file from _OUT_DIR to Nextcloud and return its link.
+
+    A picture gets a second line, which embeds it in a chat: the link opens
+    a page, not an image.
 
     Never raises, so a Nextcloud problem does not lose a file that was
     already made: the line says why there is no link instead. _OUT_DIR
@@ -146,7 +149,12 @@ def _share(path):
             data=body,
             headers={"OCS-APIRequest": "true",
                      "Content-Type": "application/x-www-form-urlencoded"})
-        return "Link: " + json.loads(reply)["ocs"]["data"]["url"]
+        url = json.loads(reply)["ocs"]["data"]["url"]
+        line = "Link: " + url  # Not an f-string: None must raise.
+        if _image_format(path.read_bytes()):
+            line += ("\nTo show it in a chat, copy this: "
+                     f"![picture]({url}/preview)")
+        return line
     except (OSError, http.client.HTTPException, LookupError, TypeError,
             ValueError) as err:
         return f"Link: none (Nextcloud upload failed: {err})"

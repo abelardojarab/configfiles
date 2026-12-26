@@ -403,6 +403,15 @@ class ShareTest(unittest.TestCase):
         self.assertEqual([each.args[0] for each in call.call_args_list],
                          ["MKCOL", "PUT", "POST"])
 
+    def test_a_picture_gets_a_line_that_shows_it(self):
+        self.file.write_bytes(_PNG)
+        share = json.dumps({"ocs": {"data": {"url": "https://l/s/x"}}})
+        with self.nc(b"", b"", share.encode()):
+            self.assertRegex(
+                server._share(self.file),
+                r"^Link: https://l/s/x\n.*: "
+                r"!\[picture\]\(https://l/s/x/preview\)$")
+
     def test_existing_folder_is_not_an_error(self):
         exists = urllib.error.HTTPError("u", 405, "exists", {}, None)
         share = json.dumps({"ocs": {"data": {"url": "https://l/s/y"}}})
@@ -413,8 +422,9 @@ class ShareTest(unittest.TestCase):
         denied = urllib.error.HTTPError("u", 401, "denied", {}, None)
         with self.nc(denied):
             self.assertIn("upload failed", server._share(self.file))
-        with self.nc(b"", b"", b'{"ocs": {"data": []}}'):
-            self.assertIn("upload failed", server._share(self.file))
+        for data in (b"[]", b'{"url": null}'):
+            with self.nc(b"", b"", b'{"ocs": {"data": %s}}' % data):
+                self.assertIn("upload failed", server._share(self.file))
 
     def test_without_password_nothing_is_sent(self):
         with mock.patch.object(server, "_NC_PASSWORD", ""), \
