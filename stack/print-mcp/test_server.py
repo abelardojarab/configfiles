@@ -22,6 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 import trimesh  # pylint: disable=import-error
+import vtk  # pylint: disable=import-error
 from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
     ToolError)
 
@@ -299,6 +300,64 @@ class ServerTest(unittest.TestCase):
         (self.root / "none.obj").write_text("v 0 0 0\n", encoding="utf-8")
         with self.assertRaisesRegex(ToolError, "no solid shape"):
             server.preview_model("none.obj")
+
+    def _scene(self, *boxes):
+        """Write house.glb with 2 mm boxes of (colour, middle)."""
+        scene = trimesh.Scene()
+        for colour, middle in boxes:
+            box = trimesh.creation.box((2, 2, 2))
+            box.apply_translation(middle)
+            box.visual = trimesh.visual.TextureVisuals(
+                material=trimesh.visual.material.PBRMaterial(
+                    baseColorFactor=colour, metallicFactor=0,
+                    roughnessFactor=1))
+            scene.add_geometry(box)
+        scene.export(self.root / "house.glb")
+
+    def test_preview_draws_a_glb_in_its_own_colours_with_y_up(self):
+        self._scene(((255, 0, 0, 255), (0, 0, 0)),
+                    ((0, 255, 0, 255), (0, 2, 0)))
+        _, image = server.preview_model("house.glb")
+        reader = vtk.vtkPNGReader()
+        reader.SetFileName(str(image.path))
+        reader.Update()
+        picture = reader.GetOutput()
+        # VTK counts from the bottom; the scene's middle is at 400.
+        below, above, outside = (
+            [picture.GetScalarComponentAsFloat(500, height, 0, band)
+             for band in range(3)] for height in (200, 500, 5))
+        self.assertGreater(below[0], 150)
+        self.assertLess(max(below[1:]), 100)
+        self.assertGreater(above[1], 150)
+        self.assertLess(max(above[0], above[2]), 100)
+        self.assertEqual(outside, [255, 255, 255])
+
+    def test_preview_shares_a_glb_and_gives_no_size(self):
+        self._scene(((255, 0, 0, 255), (0, 0, 0)))
+        text, image = server.preview_model("house.glb")
+        self.assertIn("for viewing only", text)
+        self.assertNotIn(" mm", text)
+        stem = Path(image.path).stem
+        self.assertEqual([call.args[1] for call in self.cloud.call_args_list
+                          if call.args[0] == "PUT"],
+                         [f"{stem}.png", f"{stem}.glb"])
+
+    def test_preview_refuses_a_glb_that_is_broken_or_empty(self):
+        (self.root / "bad.glb").write_text("x", encoding="utf-8")
+        text = b'{"asset":{"version":"2.0"},"scenes":[{}],"scene":0}'
+        text += b" " * (-len(text) % 4)
+        (self.root / "empty.glb").write_bytes(
+            b"glTF" + b"".join(number.to_bytes(4, "little") for number in (
+                2, 20 + len(text), len(text))) + b"JSON" + text)
+        for name in ("bad.glb", "empty.glb"):
+            with self.subTest(name=name), self.assertRaisesRegex(
+                    ToolError, f"cannot read {name}"):
+                server.preview_model(name)
+
+    def test_slice_refuses_a_glb(self):
+        self._scene(((255, 0, 0, 255), (0, 0, 0)))
+        with self.assertRaisesRegex(ToolError, "is not one of"):
+            server.slice_model("house.glb")
 
     def _slice(self, **options):
         """Slice a 10 x 20 x 30 box; return the reply, call and bounds."""

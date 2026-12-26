@@ -73,6 +73,7 @@ _TIMEOUT = 120
 # The end of a name this server made.
 _STAMP = r"-\d{8}-\d{6}-\d{3}$"
 _KEEP_DAYS = 30
+_SCENE_LIGHT = 4
 _DAV = "{DAV:}"
 _OC = "{http://owncloud.org/ns}"
 # What a request to Nextcloud raises when it, or the network, fails.
@@ -281,16 +282,48 @@ def _draw(mesh, path):
     actor.SetMapper(mapper)
     actor.GetProperty().SetColor(0.95, 0.6, 0.2)
     renderer = vtk.vtkRenderer()
-    renderer.SetBackground(1, 1, 1)
     renderer.AddActor(actor)
+    _photograph(renderer, _window(renderer), path, (1, -1.6, 1.1), (0, 0, 1))
+
+
+def _draw_scene(source, path):
+    """Draw a GLB file in its own colours, as _draw does; its y is up.
+
+    Raises ToolError if it cannot be read or shows nothing.
+    """
+    renderer = vtk.vtkRenderer()
+    window = _window(renderer)
+    importer = vtk.vtkGLTFImporter()
+    importer.SetFileName(str(source))
+    importer.SetRenderWindow(window)
+    importer.Update()
+    if not renderer.GetActors().GetNumberOfItems():
+        raise ToolError(f"cannot read {source.name}, or it shows nothing")
+    # The usual light, at the camera, is too dim for a GLB's materials.
+    light = vtk.vtkLight()
+    light.SetLightTypeToHeadlight()
+    light.SetIntensity(_SCENE_LIGHT)
+    renderer.AddLight(light)
+    _photograph(renderer, window, path, (1, 1.1, 1.6), (0, 1, 0))
+
+
+def _window(renderer):
+    """Return a window without a screen that shows renderer's scene."""
+    renderer.SetBackground(1, 1, 1)
     window = vtk.vtkRenderWindow()
     window.SetOffScreenRendering(1)
     window.SetMultiSamples(8)
     window.SetSize(1000, 800)
     window.AddRenderer(renderer)
+    return window
+
+
+def _photograph(renderer, window, path, position, view_up):
+    """Write window as a PNG file, with all of the scene seen from position."""
     camera = renderer.GetActiveCamera()
-    camera.SetPosition(1, -1.6, 1.1)
-    camera.SetViewUp(0, 0, 1)
+    camera.SetPosition(*position)
+    camera.SetFocalPoint(0, 0, 0)
+    camera.SetViewUp(*view_up)
     renderer.ResetCamera()
     window.Render()
     grab = vtk.vtkWindowToImageFilter()
@@ -389,19 +422,29 @@ def fetch_model(source: str) -> str:
 
 @mcp.tool(annotations=_ADDS)
 def preview_model(path: str) -> list:
-    """Draw an STL, 3MF or OBJ file and put it in Nextcloud.
+    """Draw an STL, 3MF, OBJ or GLB file and put it in Nextcloud.
 
     path is under /home/abelardojara/workspace/3d-print. Returns its size,
     whether it is a closed solid, a picture, and Nextcloud links to the
     picture and to the model, which opens in a 3D viewer. Give the user the
     links. Export a SCAD file to STL with the openscad server first.
+
+    A GLB file is drawn in its own colours. It is only for viewing: the
+    reply gives neither its size nor whether it is closed, and slice_model
+    does not take it.
     """
-    source = _existing(path, _ROOT, _MESHES)
-    mesh = _load(source)
+    source = _existing(path, _ROOT, _MESHES + (".glb",))
+    is_scene = source.suffix.lower() == ".glb"
+    mesh = None if is_scene else _load(source)
     picture = _new_path(_ROOT / "pictures", source.stem, ".png")
-    _draw(mesh, picture)
+    if is_scene:
+        _draw_scene(source, picture)
+        about = "A model in colour, for viewing only"
+    else:
+        _draw(mesh, picture)
+        about = _describe(mesh)
     model = picture.with_suffix(source.suffix.lower()).name
-    return ["\n".join([f"Picture: {picture}", _describe(mesh),
+    return ["\n".join([f"Picture: {picture}", about,
                        f"Picture in {_publish(picture, picture.name)}",
                        f"3D view in {_publish(source, model)}"]),
             Image(path=picture)]
