@@ -57,7 +57,7 @@ import qidi
 _ROOT = Path("/home/abelardojara/workspace/3d-print")
 _GCODE = Path("/gcode")
 _MESHES = (".stl", ".3mf", ".obj")
-_MODELS = _MESHES + (".scad",)
+_MODELS = _MESHES + (".scad", ".mcstructure")
 _NC_URL = os.environ.get("NEXTCLOUD_URL", "").rstrip("/")
 _NC_USER = os.environ.get("NEXTCLOUD_USER", "")
 _NC_PASSWORD = os.environ.get("NEXTCLOUD_APP_PASSWORD", "")
@@ -386,6 +386,9 @@ def list_models() -> str:
 def fetch_model(source: str) -> str:
     """Bring in a model (STL, 3MF, OBJ, SCAD, or a zip of them).
 
+    A .mcstructure file, alone or in a zip, is only saved: that is a
+    building from Minecraft, which the tools here cannot draw or slice.
+
     source is a file name in the "3D Prints" folder in Nextcloud, or a
     direct http(s) link to a file, up to 200 MB. A page on Thingiverse or
     Printables is not a direct link: ask the user to download the file and
@@ -400,7 +403,7 @@ def fetch_model(source: str) -> str:
     suffix = Path(name).suffix.lower()
     if suffix not in _MODELS + (".zip",):
         raise ToolError("not a link to, or the name of, an STL, 3MF, OBJ, "
-                        "SCAD or zip file")
+                        "SCAD, mcstructure or zip file")
     if is_link:
         data = _download(source)
     else:
@@ -410,7 +413,8 @@ def fetch_model(source: str) -> str:
             raise ToolError(f"Nextcloud has no {name} there: {error}") from None
     files = _unpack(data) if suffix == ".zip" else [(name, data)]
     if not files:
-        raise ToolError("the zip holds no STL, 3MF, OBJ or SCAD file")
+        raise ToolError("the zip holds no STL, 3MF, OBJ, SCAD or "
+                        "mcstructure file")
     lines = []
     for inner, content in files:
         path = _new_path(_ROOT / "models", Path(inner).stem,

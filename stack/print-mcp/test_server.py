@@ -170,17 +170,26 @@ class ServerTest(unittest.TestCase):
         for name in ("box.stl", "no-id.stl"):
             self.assertIn("no copy", server._publish(self._box(), name))
 
+    def test_fetch_takes_a_structure_of_minecraft(self):
+        self.cloud.return_value = b"blocks"
+        path = Path(server.fetch_model("hut.mcstructure")
+                    .removeprefix("Saved: "))
+        self.assertRegex(path.name, r"^hut-.*\.mcstructure$")
+        self.assertEqual(path.read_bytes(), b"blocks")
+
     def test_fetch_takes_models_from_a_zip_without_its_folders(self):
         self.cloud.return_value = _zip([
             ("../../a/lid.STL", "one"), ("b/lid.stl", "two"),
-            ("c.stl/", ""), (".stl", "x"), ("readme.txt", "x")])
+            ("c.stl/", ""), (".stl", "x"), ("readme.txt", "x"),
+            ("b/hut.mcstructure", "three")])
         paths = [Path(line.removeprefix("Saved: "))
                  for line in server.fetch_model("thing.zip").splitlines()]
-        for path in paths:
+        for path, name in zip(paths, (r"lid-.*\.stl", r"lid-.*\.stl",
+                                      r"hut-.*\.mcstructure")):
             self.assertEqual(path.parent, self.root / "models")
-            self.assertRegex(path.name, r"^lid-.*\.stl$")
+            self.assertRegex(path.name, f"^{name}$")
         self.assertEqual([path.read_text(encoding="utf-8")
-                          for path in paths], ["one", "two"])
+                          for path in paths], ["one", "two", "three"])
 
     def test_fetch_takes_a_nextcloud_name_as_it_is(self):
         self.cloud.return_value = b"solid"
