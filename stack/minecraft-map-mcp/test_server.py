@@ -552,7 +552,10 @@ class DesignTest(unittest.IsolatedAsyncioTestCase):
                  "at most 2000"),
                 ("design_model", {"name": "a", "steps": [
                     "setblock 0 0 0 barrier"]}, "nobody sees"),
-                ("read_design", {"name": "../secret"}, "no design")):
+                ("read_design", {"name": "../secret"}, "no design"),
+                ("print_design", {"name": "gone"}, "no design 'gone'"),
+                ("print_design", {"name": "a", "size_mm": 9}, "10"),
+                ("print_design", {"name": "a", "size_mm": 301}, "300")):
             with self.subTest(tool=tool, arguments=arguments):
                 reply = await self._call(tool, **arguments)
                 self.assertTrue(reply.is_error)
@@ -562,6 +565,32 @@ class DesignTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(server, "_BLUEMAP_FILES", self.models):
             reply = await self._call("design_model", name="a", steps=steps)
         self.assertIn("not downloaded", reply.content[0].text)
+
+    async def test_prints_a_design_on_a_plate_at_the_asked_size(self):
+        name, _ = await self._design("fill 0 0 0 9 0 4 stone",
+                                     "fill 0 1 0 0 2 0 stone")
+        reply = await self._call("print_design", name=name, size_mm=40)
+        summary, preview, _ = reply.content
+        path, = self.models.glob("*.stl")
+        self.assertRegex(path.name, f"^{name}-print-")
+        self.assertEqual(summary.text,
+                         f"Model: {path}\nScale: 4.00 mm per block")
+        self.assertEqual(preview.text, f"3D view of {path.name}")
+        corners = numpy.frombuffer(path.read_bytes()[84:], numpy.uint8)
+        corners = numpy.frombuffer(
+            corners.reshape(-1, 50)[:, 12:48].tobytes(), "<f4")
+        # The plate, a block thick, and three blocks.
+        self.assertEqual(corners.reshape(-1, 3).max(axis=0).tolist(),
+                         [40, 20, 16])
+
+    async def test_warns_when_a_design_would_be_too_thin_to_print(self):
+        name, _ = await self._design("fill 0 0 0 49 0 0 stone")
+        for size, warned in ((39, True), (40, False)):
+            with self.subTest(size=size):
+                reply = await self._call("print_design", name=name,
+                                         size_mm=size)
+                self.assertEqual("may not print: use a larger size_mm"
+                                 in reply.content[0].text, warned)
 
     async def test_shrinks_a_large_picture_of_a_model(self):
         file = io.BytesIO()

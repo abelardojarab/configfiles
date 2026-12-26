@@ -40,7 +40,7 @@ class WorldError(Exception):
     """Says why the blocks asked for cannot be read."""
 
 
-def _kind(name):
+def kind(name):
     """Return 0 for a block left out, 2 for leaves and 1 for any other."""
     name = name.removeprefix("minecraft:")
     if _LEFT_OUT.fullmatch(name):
@@ -50,7 +50,7 @@ def _kind(name):
 
 def _section(states):
     """Return a section's kinds of block, 16 to a side, as [x, z, y]."""
-    kinds = numpy.array([_kind(str(state["Name"]))
+    kinds = numpy.array([kind(str(state["Name"]))
                          for state in states["palette"]], numpy.uint8)
     if "data" not in states:  # All one block.
         return numpy.full((16, 16, 16), kinds[0])

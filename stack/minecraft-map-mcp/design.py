@@ -11,10 +11,12 @@ import numpy
 from scipy import ndimage  # pylint: disable=import-error
 
 import assets
+import world
 
 MAX_SIDE = 128  # Blocks.
 _FAR = 30_000_000  # The game's own limit for a coordinate.
 _AIR = ("air", {})
+_MIDDLES = numpy.array([0.25, 0.75])  # Of the halves of a block.
 _AROUND = {"north": (0, -1), "east": (1, 0), "south": (0, 1), "west": (-1, 0)}
 _CLOCKWISE = list(_AROUND)
 # What joins its neighbours of the same kind and full blocks.
@@ -253,3 +255,25 @@ class Design:
             if number and name != "air":
                 totals[name] = totals.get(name, 0) + number
         return sorted(totals.items(), key=lambda item: -item[1])
+
+    def halves(self):
+        """Return the blocks to print, in cells half a block wide.
+
+        They are kinds of block as world.kind returns them, for
+        model.solidify: only stairs and slabs keep their shape, any other
+        block is whole or left out. Two empty layers lie below, for a plate.
+        """
+        kinds = numpy.zeros((len(self.palette), 2, 2, 2), numpy.uint8)
+        for index, (name, state) in enumerate(self.palette):
+            if name.endswith(("_stairs", "_slab")):
+                for low, high in self._blocks.boxes(name, state):
+                    # From x, y, z to x, z, y; a cell counts by its middle.
+                    spans = [(low[axis] < _MIDDLES) & (_MIDDLES < high[axis])
+                             for axis in (0, 2, 1)]
+                    kinds[index][numpy.ix_(*spans)] = 1
+            else:
+                kinds[index] = world.kind(name)
+        east, south, height = self.cells.shape
+        cells = kinds[self.cells].transpose(0, 3, 1, 4, 2, 5)
+        cells = cells.reshape(2 * east, 2 * south, 2 * height)
+        return numpy.pad(cells, ((0, 0), (0, 0), (2, 0)))

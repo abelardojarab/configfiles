@@ -272,6 +272,21 @@ class Assets:
                         variant.get("uvlock")))
         return quads
 
+    def boxes(self, name, state):
+        """Return the (low, high) corners of a block's boxes, as [x, y, z].
+
+        How a single box is tilted is not taken into account.
+        """
+        found = []
+        for variant in self._variants(name, state):
+            turn = (_turn(1, -variant.get("y", 0))
+                    @ _turn(0, -variant.get("x", 0)))
+            for element in self._model(variant["model"])[0]:
+                ends = (numpy.array([element["from"], element["to"]]) / 16
+                        - 0.5) @ turn.T + 0.5
+                found.append((ends.min(axis=0), ends.max(axis=0)))
+        return found
+
     def _quad(self, element, side, face, textures, colour, turn, uvlock):
         """Return one side of an element, turned, as a Quad."""
         low, high = (numpy.array(element[end]) / 16 for end in ("from", "to"))

@@ -11,7 +11,8 @@ places.py finds a building by the name the town's NPCs know it by.
 blockmap.py draws the same blocks as text, for their coordinates.
 
 What is not built yet, a caller designs in steps, which design.py turns into
-blocks. glb.py makes a view of them with the game's textures (assets.py).
+blocks. glb.py makes a view of them with the game's textures (assets.py),
+and model.py a solid to print.
 """
 # The host's pylint predates Python 3.12, which the image runs.
 # pylint: disable=no-member,unsubscriptable-object
@@ -121,8 +122,8 @@ server = MCPServer("minecraft-map", instructions=(
     "Takes pictures of the family Minecraft server from above, of the city "
     "or of any coordinates, and exports a building, by name, or an area as "
     "a 3D model to view or print. Designs new buildings, boats or anything "
-    "else in blocks with design_model. Always give the user the links "
-    "they return. "
+    "else in blocks with design_model, and makes them printable with "
+    "print_design. Always give the user the links they return. "
     "For exact coordinates, like a building's edges, use read_block_map. "
     "The print server slices and prints a model."))
 
@@ -241,23 +242,29 @@ def _export(area, size_mm, bottom_y, stem):
     bottom = (model.ground(kinds) if bottom_y is None
               else bottom_y - world.BOTTOM)
     solid = model.solidify(kinds, bottom)
-    scale = size_mm / max(solid.shape)
     path = _MODELS / f"{_stamped(stem)}.stl"
+    scale = size_mm / max(solid.shape)
     model.write_stl(solid, scale, path)
-    lines = [f"Model: {path}",
-             f"Area: x {west} to {west + width - 1}, z {north} to "
-             f"{north + depth - 1}, from y {bottom + world.BOTTOM} up",
-             f"Scale: {scale:.2f} mm per block"]
-    if round(scale, 6) < _THINNEST_MM:
-        lines.append(f"Walls one block thick are under {_THINNEST_MM} mm and "
-                     "may not print: use a larger size_mm or a smaller area")
-    return path, "\n".join(lines)
+    return path, "\n".join([
+        f"Model: {path}",
+        f"Area: x {west} to {west + width - 1}, z {north} to "
+        f"{north + depth - 1}, from y {bottom + world.BOTTOM} up",
+        *_scale_lines(scale, "a larger size_mm or a smaller area")])
 
 
 def _stamped(stem):
     """Return a new file name, without its ending, made of stem and time."""
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
     return f"{stem}-{stamp}"
+
+
+def _scale_lines(scale, remedy):
+    """Return lines on the mm per block, with a warning if that is thin."""
+    lines = [f"Scale: {scale:.2f} mm per block"]
+    if round(scale, 6) < _THINNEST_MM:
+        lines.append(f"Walls one block thick are under {_THINNEST_MM} mm and "
+                     f"may not print: use {remedy}")
+    return lines
 
 
 async def _preview(path):
@@ -496,6 +503,39 @@ def read_design(name: str = "") -> str:
     saved = sorted(_MODELS.glob("*.json"),
                    key=lambda path: path.stat().st_mtime, reverse=True)
     return "\n".join(path.stem for path in saved) or "No designs yet"
+
+
+@server.tool(annotations=ToolAnnotations(
+    readOnlyHint=False, destructiveHint=False, openWorldHint=False))
+async def print_design(
+        name: str,
+        size_mm: Annotated[float, pydantic.Field(ge=10, le=300)] = 120
+        ) -> list:
+    """Make a design of design_model ready for the 3D printer.
+
+    name is the design's, from design_model's reply or read_design. size_mm
+    is the model's longest side; print time grows fast with it.
+
+    The design becomes one closed solid on a plate one block thick. Stairs
+    and slabs keep their shape and any other block becomes a full cube.
+    Torches, signs, plants, rails and the like are left out, closed rooms
+    are filled and whatever hangs free is dropped. It has one colour.
+
+    Returns the STL file, for the print server's slice_model, with its
+    scale, a picture, and links for the user to the picture and to the model
+    in a 3D viewer. Slicing and printing are separate steps.
+    """
+    def export():
+        with _built(_load_steps(name)) as (built, _):
+            solid = model.solidify(built.halves(), 1)
+        scale = size_mm / max(solid.shape)
+        path = _MODELS / f"{_stamped(name + '-print')}.stl"
+        model.write_stl(solid, scale, path)
+        return path, "\n".join([f"Model: {path}", *_scale_lines(
+            2 * scale, "a larger size_mm")])
+
+    path, summary = await asyncio.to_thread(export)
+    return [summary, *await _preview(path)]
 
 
 if __name__ == "__main__":

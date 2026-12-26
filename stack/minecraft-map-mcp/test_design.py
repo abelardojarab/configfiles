@@ -179,6 +179,39 @@ class DesignTest(unittest.TestCase):
             "setblock 0 0 -1 oak_stairs[facing=west, half=top]")
         self.assertEqual(self._state(built, 0, 0, 0)["shape"], "straight")
 
+    def test_halves_keep_stairs_and_slabs_above_an_empty_plate(self):
+        built = self._design("setblock 0 0 0 oak_stairs[facing=east]",
+                             "setblock 1 0 0 oak_slab[type=top]",
+                             "setblock 2 0 0 glass", "setblock 3 0 0 torch",
+                             "setblock 4 0 0 stone")
+        halves = built.halves()
+        self.assertEqual(halves.shape, (10, 2, 4))
+        for south in (0, 1):
+            self.assertEqual((halves[:, south] > 0).astype(int).tolist(), [
+                [0, 0, 1, 0], [0, 0, 1, 1], [0, 0, 0, 1], [0, 0, 0, 1],
+                [0, 0, 1, 1], [0, 0, 1, 1], [0, 0, 0, 0], [0, 0, 0, 0],
+                [0, 0, 1, 1], [0, 0, 1, 1]])
+
+    def test_halves_keep_south_and_up_apart(self):
+        halves = self._design("setblock 0 0 0 stone",
+                              "setblock 0 1 2 stone").halves()
+        self.assertEqual(numpy.argwhere(halves)[:, 1:].max(axis=0).tolist(),
+                         [5, 5])
+        self.assertFalse(halves[:, 4:, :4].any())
+
+    def test_halves_make_a_thin_block_whole(self):
+        halves = self._design("setblock 0 0 0 oak_fence").halves()
+        self.assertTrue(halves[:, :, 2:].all())
+
+    def test_halves_keep_which_way_stairs_face(self):
+        halves = self._design(
+            "setblock 0 0 0 oak_stairs[facing=south]").halves()
+        self.assertEqual(halves[:, :, 3].tolist(), [[0, 1], [0, 1]])
+        halves = self._design(
+            "setblock 0 0 0 oak_stairs[facing=south,half=top]").halves()
+        self.assertEqual(halves[:, :, 2].tolist(), [[0, 1], [0, 1]])
+        self.assertTrue(halves[:, :, 3].all())
+
 
 if __name__ == "__main__":
     unittest.main()
