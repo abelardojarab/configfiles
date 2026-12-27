@@ -29,18 +29,26 @@ covers all three.
 
 aider runs without git (it never commits or touches .gitignore) and
 keeps its history files in a temporary directory, not in workdir.
+
+aider runs in its own process group. When the call is cancelled (the
+client's TaskStop or a dropped request) or takes over _TIMEOUT, the whole
+group is stopped, and the account's lock is released only after that, so
+no aider or child of it is still editing files when the next run starts.
+A cancelled call gets no reply, so files may be left half edited.
 """
 
+import asyncio
+import contextlib
 import difflib
 import fcntl
 import os
 import pathlib
 import re
 import shutil
-import subprocess
+import signal
 import tempfile
-import time
 
+import anyio  # pylint: disable=import-error
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 # A ToolError's message reaches the caller; any other exception shows
@@ -78,6 +86,8 @@ def _model(name):
 _COMMAND, _MODEL_TEXT, _RATE_LIMITED_HINT, _LOCK_NAME = _model(
     os.environ.get("AIDER_MCP_MODEL", "gemini"))
 _TIMEOUT = 900
+# How long aider gets after SIGTERM before the group is killed.
+_GRACE = 5
 _LOCK_WAIT = 300
 _LOCK_FILE = pathlib.Path(__file__).resolve().parent / _LOCK_NAME
 _MAX_TASK = 20_000
@@ -127,26 +137,26 @@ def _read(path):
         return ""
 
 
-def _lock():
-    """Take the account's run lock, shared by every client; return it.
+@contextlib.asynccontextmanager
+async def _lock():
+    """Holds the account's run lock, shared by every client.
 
     Raises ToolError when another run holds it for over _LOCK_WAIT
-    seconds. The lock is released when the returned file is closed.
+    seconds. The lock is released on leaving the block, however it ends.
     """
-    # Returned open: the caller's with block closes it, which unlocks.
-    handle = open(_LOCK_FILE, "a")  # noqa: SIM115
-    deadline = time.monotonic() + _LOCK_WAIT
-    while True:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return handle
-        except BlockingIOError:
-            if time.monotonic() > deadline:
-                handle.close()
-                raise ToolError(
-                    f"another aider task is still running after "
-                    f"{_LOCK_WAIT}s; try again later") from None
-            time.sleep(2)
+    with open(_LOCK_FILE, "a", encoding="utf-8") as handle:
+        deadline = asyncio.get_running_loop().time() + _LOCK_WAIT
+        while True:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if asyncio.get_running_loop().time() > deadline:
+                    raise ToolError(
+                        f"another aider task is still running after "
+                        f"{_LOCK_WAIT}s; try again later") from None
+                await asyncio.sleep(2)
+        yield
 
 
 def _tail(text):
@@ -207,32 +217,95 @@ def _unlisted(output, editable):
                    if (base / name).resolve() not in editable})
 
 
-def _run(argv, root):
-    """Run aider; return (exit code or None on timeout, its output).
+def _signal_group(proc, sig):
+    """Sends sig to proc's process group; does nothing if it is gone."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, sig)
 
-    stderr goes into stdout, so the lines keep the order aider wrote.
+
+async def _stop(proc):
+    """Stops aider's whole process group and waits for aider to exit.
+
+    SIGTERM first; after _GRACE seconds, or once aider has exited, SIGKILL
+    for anything of the group still running. Shielded: the MCP server
+    cancels a call with an anyio scope, which would otherwise interrupt
+    this on its next await, before aider has stopped.
+    """
+    with anyio.CancelScope(shield=True):
+        _signal_group(proc, signal.SIGTERM)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(proc.wait(), _GRACE)
+        _signal_group(proc, signal.SIGKILL)
+        # asyncio's wait() also waits for the output pipe to close, which a
+        # child that left the group (setsid) can keep open: bound it.
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(proc.wait(), _GRACE)
+
+
+async def _run(argv, root):
+    """Runs aider; returns (exit code or None on timeout, its output).
+
+    stderr goes into stdout, so the lines keep the order aider wrote. On
+    timeout or cancellation the process group is stopped before this
+    returns or raises CancelledError.
     """
     # A wide console keeps aider from wrapping the lines parsed above.
     env = dict(os.environ, COLUMNS="10000")
+    proc = await asyncio.create_subprocess_exec(
+        *argv, cwd=root, env=env, stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        start_new_session=True)
+    chunks = []
+
+    async def drain():
+        while chunk := await proc.stdout.read(65536):
+            chunks.append(chunk)
+
+    reader = asyncio.create_task(drain())
+    code = None
     try:
-        done = subprocess.run(argv, cwd=root, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True,
-                              errors="replace", timeout=_TIMEOUT, env=env,
-                              stdin=subprocess.DEVNULL, check=False)
-    except subprocess.TimeoutExpired as expired:
-        output = expired.stdout or ""
-        if isinstance(output, bytes):
-            output = output.decode(errors="replace")
-        return None, output.strip()
-    return done.returncode, done.stdout.strip()
+        try:
+            await asyncio.wait_for(proc.wait(), _TIMEOUT)
+            code = proc.returncode
+        except TimeoutError:
+            await _stop(proc)
+        # The pipe is closed by now unless a child left the group (setsid)
+        # and kept it open; the reply then goes without its last lines.
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(reader, _GRACE)
+    except asyncio.CancelledError:
+        await _stop(proc)
+        raise
+    finally:
+        # A second cancel can interrupt _stop: never leave the group.
+        _signal_group(proc, signal.SIGKILL)
+        reader.cancel()
+    return code, b"".join(chunks).decode(errors="replace").strip()
+
+
+async def _run_aider(command, scratch, root, editable, readable, task):
+    """Runs aider on the files; returns (exit code or None, output, diff)."""
+    before = {path: _read(path) for path in editable}
+    # "Task:" first: aider runs a message starting with / or ! as
+    # one of its commands, and ! or /run as a shell command.
+    argv = [command, *_FLAGS,
+            "--chat-history-file", os.path.join(scratch, "chat.md"),
+            "--input-history-file", os.path.join(scratch, "input"),
+            "--message", f"Task: {task}"]
+    for path in editable:
+        argv += ["--file", str(path)]
+    for path in readable:
+        argv += ["--read", str(path)]
+    code, output = await _run(argv, root)
+    return code, output, _diff(root, before)
 
 
 _EDITS = ToolAnnotations(readOnlyHint=False, destructiveHint=True)
 
 
 @mcp.tool(annotations=_EDITS)
-def aider_code(task: str, workdir: str, files: list[str],
-               read_only_files: list[str] | None = None) -> str:
+async def aider_code(task: str, workdir: str, files: list[str],
+                     read_only_files: list[str] | None = None) -> str:
     """Run aider once: it edits files under workdir for task.
 
     files are the paths, relative to workdir, aider may edit or create;
@@ -242,7 +315,9 @@ def aider_code(task: str, workdir: str, files: list[str],
     workdir or naming a directory, aider missing or another run
     holding the lock; and, with the diff so far, for a timeout, aider
     failing or giving up on an LLM error (saying when the model was
-    rate-limited), or aider editing a file not in files.
+    rate-limited), or aider editing a file not in files. When the call
+    is cancelled, aider and its children are stopped first, and files it
+    was editing may be half edited.
     """
     if not task.strip() or len(task) > _MAX_TASK:
         raise ToolError(f"task must be 1 to {_MAX_TASK} characters")
@@ -259,20 +334,10 @@ def aider_code(task: str, workdir: str, files: list[str],
     command = shutil.which(_COMMAND)
     if not command:
         raise ToolError(f"{_COMMAND} is not on PATH")
-    with _lock(), tempfile.TemporaryDirectory() as scratch:
-        before = {path: _read(path) for path in editable}
-        # "Task:" first: aider runs a message starting with / or ! as
-        # one of its commands, and ! or /run as a shell command.
-        argv = [command, *_FLAGS,
-                "--chat-history-file", os.path.join(scratch, "chat.md"),
-                "--input-history-file", os.path.join(scratch, "input"),
-                "--message", f"Task: {task}"]
-        for path in editable:
-            argv += ["--file", str(path)]
-        for path in readable:
-            argv += ["--read", str(path)]
-        code, output = _run(argv, root)
-        diff = _diff(root, before)
+    async with _lock():
+        with tempfile.TemporaryDirectory() as scratch:
+            code, output, diff = await _run_aider(
+                command, scratch, root, editable, readable, task)
     report = f"{_tail(output)}\n\n--- diff ---\n{diff}"
     if code is None:
         raise ToolError(f"aider took over {_TIMEOUT}s.\n{report}")
