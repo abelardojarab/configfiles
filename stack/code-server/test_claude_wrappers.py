@@ -84,9 +84,9 @@ class WrapperTest(unittest.TestCase):
                 if line.startswith(str(self.bin / "claude "))]
 
     def test_each_orchestrator_name_picks_its_agent_and_window(self):
-        for planner, tokens in (("astra", 922000), ("copilot", 200000),
-                                ("glimmer", 262144), ("mistral5", 262144),
-                                ("qwen", 262144)):
+        for planner, tokens in (("astra", 922000), ("glimmer", 262144),
+                                ("mistral5", 262144), ("qwen", 262144),
+                                ("sonnet", 200000)):
             with self.subTest(planner=planner):
                 code, log = self.run_as(f"claude-orchestrator-{planner}")
                 self.assertEqual(code, 0)
@@ -124,8 +124,10 @@ class WrapperTest(unittest.TestCase):
                     self.assertEqual(log, "")
 
     def test_another_orchestrator_name_exits_2_without_running_claude(self):
-        code, log = self.run_as("claude-orchestrator")
-        self.assertEqual((code, log), (2, ""))
+        for name in ("claude-orchestrator", "claude-orchestrator-copilot"):
+            with self.subTest(name=name):
+                code, log = self.run_as(name)
+                self.assertEqual((code, log), (2, ""))
 
     def test_print_mode_runs_under_timeout(self):
         for flag, duration, env in (

@@ -537,7 +537,7 @@ RUN cd /usr/local/bin \
 COPY --chmod=0755 claude-qwen claude-mistral5 claude-orchestrator \
       claude-agents-json /usr/local/bin/
 RUN cd /usr/local/bin \
- && for planner in astra copilot glimmer mistral5 qwen; do \
+ && for planner in astra glimmer mistral5 qwen sonnet; do \
       ln -s claude-orchestrator "claude-orchestrator-$planner" || exit 1; \
     done
 
