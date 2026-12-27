@@ -23,7 +23,10 @@
 # still have jupyter, which runs code on the host.
 #
 # CLAUDE_CODE_MAX_CONTEXT_TOKENS: Claude Code does not know these model
-# names and would assume 200k; each value is the planner's real window.
+# names and would assume 200k. Qwen uses its primary worker's smaller
+# window because the worker inherits this setting.
+# Astra's 922000 reaches its local workers too, past their 262144 windows,
+# when it delegates to them.
 #
 # CLAUDE_ORCHESTRATOR_TIMEOUT (-p/--print only; a timeout(1) duration
 # such as 600, 600s or 10m; default 600 seconds) cuts off a
@@ -36,7 +39,7 @@ case "$agent" in
   orchestrator-astra) tokens=922000 ;;  # gpt-6.2-astra
   orchestrator-glimmer) tokens=262144 ;;  # llama.cpp --ctx-size
   orchestrator-mistral5) tokens=262144 ;;  # vLLM --max-model-len
-  orchestrator-qwen) tokens=262144 ;;  # Ollama
+  orchestrator-qwen) tokens=131072 ;;  # qwen3.8-27b implementer max_model_len
   orchestrator-sonnet) tokens=200000 ;;  # Copilot's claude-sonnet-5.5
   *)
     echo "$name: run it as claude-orchestrator-astra, -glimmer," \
