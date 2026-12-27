@@ -1,0 +1,121 @@
+"""Tests for render.py, on the checked-in planners.json and template.
+
+Run from stack/claude-profiles: python3 -m unittest test_render
+"""
+import contextlib
+import io
+import pathlib
+import re
+import tempfile
+import unittest
+
+import render
+
+_NO_SELF = {"glimmer": {"glimmer-implementer", "glimmer-ubuntu06-implementer"},
+            "mistral5": {"mistral5-implementer"},
+            "qwen": {"qwen4-implementer"}}
+
+_HELPERS = ("repos-ci", "ops", "mail", "minecraft", "nextcloud", "browser",
+            "3d-print")
+
+
+def _agents(text):
+    """Returns the Agent(...) names of a rendered profile's tools line."""
+    return re.search(r"^tools: Agent\(([^)]*)\)", text, re.M)[1].split(", ")
+
+
+class RenderTest(unittest.TestCase):
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.out = pathlib.Path(scratch.name) / "agents"
+
+    def test_renders_the_five_planners_only(self):
+        self.assertEqual(
+            sorted(render.render_profiles("host")),
+            [f"orchestrator-{name}.md" for name in
+             ("astra", "glimmer", "mistral5", "qwen", "sonnet")])
+
+    def test_a_local_planner_never_lists_its_own_model_as_a_worker(self):
+        profiles = render.render_profiles("host")
+        for name, own in _NO_SELF.items():
+            text = profiles[f"orchestrator-{name}.md"]
+            with self.subTest(planner=name):
+                self.assertFalse(own & set(_agents(text)))
+
+    def test_the_other_planners_can_use_mistral5(self):
+        profiles = render.render_profiles("host")
+        for name in ("astra", "glimmer", "qwen", "sonnet"):
+            text = profiles[f"orchestrator-{name}.md"]
+            with self.subTest(planner=name):
+                self.assertIn("mistral5-implementer", _agents(text))
+
+    def test_every_planner_may_call_the_shared_helper_subagents(self):
+        for name, text in render.render_profiles("host").items():
+            with self.subTest(planner=name):
+                self.assertTrue(set(_HELPERS) <= set(_agents(text)))
+
+    def test_every_planner_has_the_flight_lookup_and_drafts_mail_only(self):
+        for text in render.render_profiles("host").values():
+            self.assertIn("mcp__flights__get_flight_status", text)
+            self.assertNotIn("drafting or sending", text)
+            self.assertIn("draft only", text)
+
+    def test_notebook_wording_follows_the_target(self):
+        host = render.render_profiles("host")["orchestrator-astra.md"]
+        editor = render.render_profiles("code-server")["orchestrator-astra.md"]
+        self.assertIn("needs the Jupyter server", host)
+        self.assertIn("must run on the host", editor)
+
+    def check(self):
+        """Runs --check on self.out; returns (exit code, stderr)."""
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = render.main(["host", str(self.out), "--check"])
+        return code, stderr.getvalue()
+
+    def test_check_reports_a_missing_directory_without_creating_it(self):
+        code, report = self.check()
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            report.splitlines(),
+            [f"missing: {self.out / name}"
+             for name in render.render_profiles("host")])
+        self.assertFalse(self.out.exists())
+
+    def test_check_passes_after_a_render(self):
+        self.assertEqual(render.main(["host", str(self.out)]), 0)
+        self.assertEqual(self.check(), (0, ""))
+
+    def test_check_flags_a_stale_file_and_does_not_rewrite_it(self):
+        render.main(["host", str(self.out)])
+        stale = self.out / "orchestrator-qwen.md"
+        stale.write_text("old")
+        code, report = self.check()
+        self.assertEqual(code, 1)
+        self.assertEqual(report, f"stale: {stale}\n")
+        self.assertEqual(stale.read_text(), "old")
+
+    def test_check_flags_crlf_and_non_utf8_bytes(self):
+        render.main(["host", str(self.out)])
+        path = self.out / "orchestrator-astra.md"
+        for content in (path.read_bytes().replace(b"\n", b"\r\n"),
+                        b"\xff\xfe"):
+            with self.subTest(content=content[:4]):
+                path.write_bytes(content)
+                code, report = self.check()
+                self.assertEqual((code, report), (1, f"stale: {path}\n"))
+
+    def test_render_repairs_a_stale_file_and_keeps_other_files(self):
+        render.main(["host", str(self.out)])
+        sentinel = self.out / "mail.md"
+        sentinel.write_text("keep")
+        (self.out / "orchestrator-qwen.md").write_text("old")
+        self.assertEqual(render.main(["host", str(self.out)]), 0)
+        self.assertEqual(self.check(), (0, ""))
+        self.assertEqual(sentinel.read_text(), "keep")
+
+
+if __name__ == "__main__":
+    unittest.main()
