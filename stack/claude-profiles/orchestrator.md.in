@@ -39,7 +39,8 @@ lock with aider-gemini and aider-opus: never call it alongside them.
 $delegation
 
 An aider tool that runs past two minutes moves to the background. Wait for its
-task notification: there is no TaskStop tool, and do not start another aider
-call meanwhile.
+task notification, and do not start another aider call meanwhile. Stop it with
+TaskStop only when it is stuck or the user asks: aider and its children are
+stopped, and files it was editing may be half edited, so read them after.
 
 $notebook

@@ -56,6 +56,12 @@ class RenderTest(unittest.TestCase):
             with self.subTest(planner=name):
                 self.assertTrue(set(_HELPERS) <= set(_agents(text)))
 
+    def test_every_planner_may_stop_a_backgrounded_aider_run(self):
+        for name, text in render.render_profiles("host").items():
+            with self.subTest(planner=name):
+                self.assertIn(", TaskStop, ", text)
+                self.assertNotIn("no TaskStop tool", text)
+
     def test_every_planner_has_the_flight_lookup_and_drafts_mail_only(self):
         for text in render.render_profiles("host").values():
             self.assertIn("mcp__flights__get_flight_status", text)
