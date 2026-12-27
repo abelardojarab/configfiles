@@ -158,6 +158,10 @@ lenses do not already prevent.
 - A truth-audit override repeats the whole flag line exactly as the
   gate prints it, then ` :: ` and a reason of 20 or more characters.
   The flagged name alone, or a shortened line, does not match.
+- An aider MCP tool that runs past two minutes moves to the background
+  and its message says to stop it with TaskStop. Claude Code has no
+  TaskStop here, so calling it only logs an error: wait for the task
+  notification, which arrives when the run ends or fails.
 
 ## Commit messages
 
