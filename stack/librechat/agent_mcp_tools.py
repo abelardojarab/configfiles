@@ -69,7 +69,7 @@ ORCHESTRATORS = {
     "agent_87lBCC_B3BQkWQuA-EXdw": "Qwen4 (thunderx2) Orchestrator",
     "agent_Q0BKWovVyN4CW9H20TcV-": "Astra Orchestrator",
     "agent_gLm15OrcH4090wRn3Ys8Ub": "Glimmer Orchestrator",
-    "agent_Ayd-2Top8x32Og9MwLxY9": "Copilot Orchestrator",
+    "agent_Ayd-2Top8x32Og9MwLxY9": "Orchestrator Sonnet",
     "agent_aybgrnPzGy2o_wwzvNhSb": "Opus Orchestrator",
 }
 IMPLEMENTERS = {

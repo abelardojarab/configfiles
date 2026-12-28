@@ -40,7 +40,7 @@ case "$agent" in
   orchestrator-glimmer) tokens=262144 ;;  # llama.cpp --ctx-size
   orchestrator-mistral5) tokens=262144 ;;  # vLLM --max-model-len
   orchestrator-qwen) tokens=131072 ;;  # qwen3.8-27b implementer max_model_len
-  orchestrator-sonnet) tokens=200000 ;;  # Copilot's claude-sonnet-5.5
+  orchestrator-sonnet) tokens=200000 ;;  # Copilot's claude-sonnet-5.6
   *)
     echo "$name: run it as claude-orchestrator-astra, -glimmer," \
       "-mistral5, -qwen or -sonnet" >&2

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Aider on Claude Sonnet 5.5, high effort, through GitHub Copilot's API,
+# Aider on Claude Sonnet 5.6, high effort, through GitHub Copilot's API,
 # as the host's ~/.local/bin/aider-copilot. The aider-copilot MCP server
 # (stack/aider-mcp/server.py with AIDER_MCP_MODEL=copilot) runs this.
 #
@@ -36,6 +36,6 @@ EOF
   "run copilot login" >&2; exit 1; }
 export OPENAI_API_BASE="https://api.githubcopilot.com"
 export OPENAI_API_KEY="$token"
-exec aider --model openai/claude-sonnet-5.5 \
+exec aider --model openai/claude-sonnet-5.6 \
   --reasoning-effort high --no-check-model-accepts-settings \
   --no-show-model-warnings --no-detect-urls "$@"

@@ -428,7 +428,7 @@ class ModelTest(unittest.TestCase):
                                      ("gemini", "aider-gemini", "Gemini"),
                                      ("opus", "aider-opus", "Opus 5.5"),
                                      ("copilot", "aider-copilot",
-                                      "Sonnet 5.5 (high effort) through "
+                                      "Sonnet 5.6 (high effort) through "
                                       "GitHub Copilot")):
             with self.subTest(model=model):
                 loaded = self.load(model)

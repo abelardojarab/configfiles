@@ -15,7 +15,7 @@ text does.
 AIDER_MCP_MODEL=opus runs the aider-opus wrapper instead, on Opus 5.5
 through litellm's antigravity/opus-5.5-high (also on Antigravity), and
 names the server aider-opus; gemini, the default, keeps aider-gemini.
-AIDER_MCP_MODEL=copilot runs aider-copilot, on Claude Sonnet 5.5
+AIDER_MCP_MODEL=copilot runs aider-copilot, on Claude Sonnet 5.6
 through GitHub Copilot's API with the Copilot CLI's login, and names
 the server aider-copilot.
 
@@ -68,7 +68,7 @@ _MODELS = {
              "small and may be used up for hours, so hand the task to "
              "another coder.", ".aider-mcp.lock"),
     "copilot": ("aider-copilot",
-                "Claude Sonnet 5.5 (high effort) through GitHub Copilot",
+                "Claude Sonnet 5.6 (high effort) through GitHub Copilot",
                 "GitHub Copilot rate-limited the request; try again later "
                 "or hand the task to another coder.",
                 ".aider-mcp-copilot.lock"),
