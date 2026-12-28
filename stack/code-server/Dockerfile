@@ -17,9 +17,9 @@
 # for mutation testing; the Docker CLI for the host's socket; kubectl
 # for the host's Kubernetes cluster, with helm and k9s; Node and uv
 # for the MCP servers in the chat's mcp.json; ruff for Python linting
-# and formatting; shfmt, hadolint and cmake-format for shell scripts,
-# Dockerfiles and CMake files; Verilator for HDL simulation; jj
-# for Jujutsu repositories
+# and formatting; Pyright for Python type checks; shfmt, hadolint and
+# cmake-format for shell scripts, Dockerfiles and CMake files;
+# Verilator for HDL simulation; jj for Jujutsu repositories
 # and the editor's jj extensions; gh for GitHub; gcloud for Google Cloud
 # and Gemini Code Assist; Claude Code, the Gemini CLI, aider, opencode,
 # xAI's Grok CLI, OpenAI's Codex CLI and GitHub's Copilot CLI;
@@ -502,7 +502,10 @@ ENV PATH=/opt/rust/cargo/bin:$PATH:/usr/local/cuda/bin
 RUN python3 -m venv /opt/tools \
  && /opt/tools/bin/pip install --no-cache-dir uv nodejs-wheel mutmut \
       ruff==0.17.3 cmakelang==0.6.13 \
- && for tool in node npm npx uv uvx mutmut ruff cmake-format; do \
+ && /opt/tools/bin/npm install -g pyright@1.1.414 \
+ && ln -s "$(/opt/tools/bin/npm prefix -g)"/bin/pyright* /opt/tools/bin/ \
+ && for tool in node npm npx uv uvx mutmut ruff cmake-format \
+      pyright pyright-langserver; do \
       ln -s "/opt/tools/bin/$tool" "/usr/local/bin/$tool"; \
     done
 
