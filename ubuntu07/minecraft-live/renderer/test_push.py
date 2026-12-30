@@ -109,13 +109,12 @@ class RoundTest(unittest.TestCase):
         return path
 
     def round(self, where, now):
-        def send(paths, *options):
+        def send(paths):
             self.assertTrue(paths)
-            self.assertEqual("--remove-source-files" in options,
-                             paths[0].suffix == ".zip")
             self.sent += [path.name for path in paths]
             if paths[0].name == "places.json":
                 self.places = json.loads(paths[0].read_text())
+            return len(push._TARGETS)
         with mock.patch.multiple(
                 push, _AREA=self.root / "area.json", _BOTS=self.root,
                 _RECORDINGS=self.root, players=lambda: where,
@@ -131,9 +130,12 @@ class RoundTest(unittest.TestCase):
         self.assertEqual(self.commands, [])
 
     def test_the_film_goes_on_without_the_files_of_the_bots(self):
+        # the city's pieces stay out while a star is followed, sent or not
+        self.city.unlink()
         for text in ("{", "{}", '{"mineLine": null}', "[]", None):
             with self.subTest(text=text):
                 self.sent.clear()
+                self.write("players/uuid/1.zip")
                 if text:
                     self.write("config/behaviors.json", text)
                 else:
@@ -145,6 +147,36 @@ class RoundTest(unittest.TestCase):
         self.write("places.json", "[]")
         self.round({"Abe": CITY}, None)
         self.assertEqual(self.sent, ["1.zip"])
+
+    def test_a_delivered_recording_leaves_the_disk(self):
+        # main() deletes each recording only after send took it
+        self.write("players/uuid/1.zip")
+        with mock.patch.multiple(
+                push, _AREA=self.root / "area.json", _BOTS=self.root,
+                _RECORDINGS=self.root, players=lambda: {"Abe": WILD},
+                followed=lambda: None, command=mock.Mock()), \
+                mock.patch("subprocess.run") as run, \
+                mock.patch("builtins.print"):
+            push.main()
+        self.assertEqual(run.call_count, 2 * len(push._TARGETS))
+        self.assertFalse((self.root / "players/uuid/1.zip").exists())
+
+    def test_the_recording_stays_when_no_host_took_it(self):
+        # main() leaves the recordings for a later round when send raises
+        self.write("players/uuid/1.zip")
+        failed = push.subprocess.CalledProcessError(1, "rsync")
+        with mock.patch.multiple(
+                push, _AREA=self.root / "area.json", _BOTS=self.root,
+                _RECORDINGS=self.root, players=lambda: {"Abe": WILD},
+                followed=lambda: None, command=mock.Mock()), \
+                mock.patch("subprocess.run") as run, \
+                mock.patch("builtins.print"):
+            # the places go first, then the recording: only that fails
+            run.side_effect = ([None] * len(push._TARGETS)
+                               + [failed] * len(push._TARGETS))
+            with self.assertRaises(push.subprocess.CalledProcessError):
+                push.main()
+        self.assertTrue((self.root / "players/uuid/1.zip").exists())
 
     def test_nothing_is_sent_when_nothing_is_ready(self):
         self.city.unlink()
@@ -192,13 +224,33 @@ class ProgramsTest(unittest.TestCase):
         self.assertEqual(run.call_args[0][0][-3:],
                          ["rcon-cli", "replay", "status"])
 
-    def test_send_copies_files_to_the_target(self):
+    def test_send_copies_files_to_every_target(self):
         with mock.patch("subprocess.run") as run:
-            push.send([pathlib.Path("/a"), pathlib.Path("/b")], "--option")
-        words = run.call_args[0][0]
-        self.assertEqual(words[-4:], ["--", "/a", "/b", push._TARGET])
-        self.assertIn("--option", words)
-        self.assertTrue(run.call_args[1]["check"])
+            self.assertEqual(push.send([pathlib.Path("/a"),
+                                        pathlib.Path("/b")]),
+                             len(push._TARGETS))
+        self.assertEqual(run.call_count, len(push._TARGETS))
+        for call, target in zip(run.call_args_list, push._TARGETS):
+            words = call[0][0]
+            self.assertEqual(words[-4:], ["--", "/a", "/b", target])
+            self.assertTrue(call[1]["check"])
+
+    def test_send_still_feeds_the_other_host_when_one_is_down(self):
+        with mock.patch("subprocess.run") as run, \
+                mock.patch("builtins.print") as print_mock:
+            failed = push.subprocess.CalledProcessError(1, "rsync")
+            run.side_effect = [failed] + [None] * (len(push._TARGETS) - 1)
+            self.assertEqual(push.send([pathlib.Path("/a")]),
+                             len(push._TARGETS) - 1)
+        self.assertEqual(run.call_count, len(push._TARGETS))
+        self.assertIn("took nothing", print_mock.call_args[0][0])
+
+    def test_send_raises_when_no_host_took_the_files(self):
+        with mock.patch("subprocess.run") as run, \
+                mock.patch("builtins.print"):
+            run.side_effect = push.subprocess.CalledProcessError(1, "rsync")
+            with self.assertRaises(push.subprocess.CalledProcessError):
+                push.send([pathlib.Path("/a")])
 
 
 if __name__ == "__main__":

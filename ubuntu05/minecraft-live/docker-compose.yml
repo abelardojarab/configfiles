@@ -1,6 +1,8 @@
 # The Minecraft city as a film in 2K (2560x1440), drawn on ubuntu05's
-# RTX 3050. The same film as ubuntu07/minecraft-live/, whose comments say how
-# it works; the renderer is built from that folder, here for ARM.
+# RTX 3050. The same film as ubuntu07/minecraft-live/ (drawn in 1080p at the
+# same time, both fed by bin/minecraft-live-push on the Super-Server), whose
+# comments say how it works; the renderer is built from that folder, here for
+# ARM.
 #
 # nginx on the Super-Server shows it at /minecraft-live-2k/, behind the
 # login. At home, rtmp://ubuntu05/live works in VLC.

@@ -1,10 +1,11 @@
 #!/usr/bin/python3
-"""Feeds the Minecraft film on ubuntu05 (ubuntu05/minecraft-live/).
+"""Feeds the Minecraft film on ubuntu05 and ubuntu07.
 
 Run twice a minute by minecraft-live-push.timer. It has ServerReplay record
 the player to follow outside the city, which is recorded all the time, and
-moves the finished recordings to ubuntu05.
-It also sends the places worth a tour.
+moves the finished recordings to both: ubuntu05's in 2K
+(ubuntu05/minecraft-live/), ubuntu07's in 1080p
+(ubuntu07/minecraft-live/). It also sends the places worth a tour.
 """
 import json
 import pathlib
@@ -18,7 +19,8 @@ _RECORDINGS = _HOME / "containers/minecraft-java/recordings"
 _BOTS = _HOME / "containers/ai-bots"
 _AREA = (_HOME / "workspace/configfiles/stack/minecraft-live"
         / "server-replay.json")
-_TARGET = "ubuntu05:containers/minecraft-live/replays/"
+_TARGETS = ("ubuntu05:containers/minecraft-live/replays/",
+            "ubuntu07:containers/minecraft-live/replays/")
 # the player of the Minecraft MCP, no person either
 _MCP_BOT = "BotBuilder"
 _OVERWORLD = "minecraft:overworld"
@@ -109,12 +111,27 @@ def _tour(places, mine_line):
     return shown
 
 
-def send(paths, *options):
-    """Copies files to _TARGET. Raises CalledProcessError."""
-    subprocess.run(
-        ["rsync", "--archive", "--timeout=60", *options, "-e",
-         "ssh -o BatchMode=yes -o ConnectTimeout=10",
-         "--", *map(str, paths), _TARGET], check=True)
+def send(paths):
+    """Copies files to every target, one host down or not.
+
+    Returns how many targets took the files, at least 1. Raises
+    CalledProcessError when none did.
+    """
+    sources = [str(path) for path in paths]
+    took = 0
+    for target in _TARGETS:
+        try:
+            subprocess.run(
+                ["rsync", "--archive", "--timeout=60", "-e",
+                 "ssh -o BatchMode=yes -o ConnectTimeout=10",
+                 "--", *sources, target], check=True)
+        except subprocess.CalledProcessError as error:
+            print(f"{target} took nothing: {error}", flush=True)
+        else:
+            took += 1
+    if not took:
+        raise subprocess.CalledProcessError(1, "rsync")
+    return took
 
 
 def main():
@@ -158,7 +175,10 @@ def main():
             path = pathlib.Path(folder, "places.json")
             path.write_text(shown)
             send([path])
-    send(away + city, "--remove-source-files")
+    # send raises when none took the files, and they stay for a later round
+    send(away + city)
+    for path in away + city:
+        path.unlink()
 
 
 if __name__ == "__main__":

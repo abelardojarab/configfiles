@@ -1,10 +1,11 @@
 [Unit]
-Description=Move finished Minecraft recordings to ubuntu05
+Description=Move finished Minecraft recordings to ubuntu05 and ubuntu07
 
 [Service]
 Type=oneshot
-# When ubuntu05 is off this fails and the recordings stay; ServerReplay
-# deletes those older than six hours itself.
+# When a host is off this still succeeds if the other took the recordings;
+# it fails only when none did, and then they stay. ServerReplay deletes those
+# older than six hours itself.
 ExecStart=%h/workspace/configfiles/bin/minecraft-live-push
 # This host keeps no user journal, so keep the output in a file.
 StandardOutput=append:%h/.cache/minecraft-live-push.log
