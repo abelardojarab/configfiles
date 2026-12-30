@@ -1,9 +1,12 @@
 # -*-conf-*-
 #
 
-# Status line
+# Keep session, user@host and windows left; only date and clock right.
 hardstatus alwayslastline
-hardstatus string '%{= kG}[%{G}%H%? %1`%?%{g}][%= %{= kw}%-w%{+b yk} %n*%t%?(%u)%? %{-}%+w %=%{g}][%{B}%m/%d %{W}%C%A%{g}]'
+hardstatus string "%{= kG}(%S) %{= kc}$USER@%H %{= kw}%-w%{=b kC} %n:%t*%?(%u)%? %{-}%+w%=%{= wk} %d/%m %c "
+
+# Label split regions without taking a row from a lone shell.
+caption splitonly '%{= kw}%?%F%{=b kC}%? %n:%t '
 
 # format activity message
 activity "%c activity -> %n%f %t"
