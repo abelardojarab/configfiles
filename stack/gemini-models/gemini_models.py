@@ -64,16 +64,12 @@ _PLACES = (
      "reload the code-server window"),
     (".local/bin/aider-*", ""),
     ("workspace/configfiles/review-kit/README.md", "commit in configfiles"),
-    ("workspace/configfiles/stack/docker-compose.yml",
-     "commit in configfiles; docker compose up -d librechat"),
     ("workspace/configfiles/stack/code-server/*aider*",
      "commit in configfiles; rebuild code-server"),
     ("workspace/configfiles/stack/hermes/aider-*",
      "commit in configfiles; rebuild hermes"),
     ("workspace/configfiles/stack/*-gemini/server.py",
      "commit in configfiles; restart the clients of ask-gemini"),
-    ("workspace/configfiles/stack/image-gen/server.py",
-     "commit in configfiles; rebuild image-gen"),
 )
 _MODEL = re.compile(r"(?:copilot/)?gemini-(?:\d|helium|nano)(?:[\w.-]*\w)?")
 _NAME = re.compile(rf"(?<![\w./-])(?:openai/)?({_MODEL.pattern})")

@@ -1,32 +1,39 @@
-"""OpenAI images API in front of cli-proxy-api's Gemini image model.
+"""OpenAI images API backed by the ChatGPT plan's image generation.
 
-LibreChat's image tools (image_gen_oai, image_edit_oai) call
-POST /v1/images/generations and /v1/images/edits and read
-data[0].b64_json. cli-proxy-api only serves gpt-image-* models there,
-and returns Gemini images from /v1/chat/completions in a nonstandard
-message.images field that LibreChat's chat view ignores. This server
-turns one into the other. It holds no key: the caller's Authorization
-header goes to cli-proxy-api unchanged. Standard library only.
+LibreChat's image tools (image_gen_oai, image_edit_oai) and office-mcp
+call POST /v1/images/generations and /v1/images/edits and read
+data[0].b64_json. The ChatGPT plan has no such API: its models make
+images with the image_generation tool of the Responses API, which
+litellm's chatgpt/* routes reach with the plan's sign-in. This server
+turns one into the other. Images count against the plan's limits; no
+OpenAI API credits are used. Standard library only.
 
-Of the request's options only prompt, the edit images and size are
-used: a non-square size becomes an orientation hint in the prompt.
-model, n, quality, background and output_format are ignored; the
-model is always _MODEL and the reply is one image, usually JPEG.
+Callers send IMAGE_GEN_KEY as their bearer token; LITELLM_MASTER_KEY
+goes to litellm. Of the request's options only prompt, the edit images
+and size are used. The plan ignores the tool's size option (seen
+2026-12-30), so a size becomes an orientation hint in the prompt. The
+reply is one JPEG.
 """
 
 import base64
 import email.parser
 import email.policy
+import hmac
 import http.client
 import http.server
 import json
+import os
 import time
 import urllib.error
 import urllib.request
 
-_UPSTREAM = "http://cli-proxy-api:8317/v1/chat/completions"
-_MODEL = "gemini-nano-banana-3"
-_TIMEOUT = 300
+_UPSTREAM = "http://litellm-claude-proxy:4000/v1/responses"
+_MODEL = "gpt-6-luna"  # calls the tool; the plan picks the image model
+_TIMEOUT = 280  # seconds without an event from the model
+_INSTRUCTIONS = (
+    "Call the image_generation tool exactly once to make or edit the image "
+    "the user describes. Pass on the description faithfully. If you cannot, "
+    "say why in one sentence.")
 
 
 class BadRequest(Exception):
@@ -34,7 +41,7 @@ class BadRequest(Exception):
 
 
 def _orientation_hint(size):
-    """Return a prompt sentence for a non-square size such as 1536x1024."""
+    """Return a prompt sentence for the shape of a size such as 1536x1024."""
     try:
         width, height = (int(side) for side in str(size).lower().split("x"))
     except ValueError:
@@ -43,36 +50,69 @@ def _orientation_hint(size):
         return " Use a landscape (wide) composition."
     if height > width:
         return " Use a portrait (tall) composition."
-    return ""
+    return " Use a square composition."
 
 
-def _generate(auth, prompt, images):
+def _reason(event):
+    """Return the message of an error, response.failed or .incomplete event."""
+    response = event.get("response") or {}
+    error = response.get("error") or event.get("error") or event
+    details = response.get("incomplete_details") or {}
+    return (error.get("message") or details.get("reason")
+            or json.dumps(event)[:300])
+
+
+def _read_events(lines):
+    """Return the image's base64 from a Responses API event stream.
+
+    Raises BadRequest with the model's text when it finished without an
+    image, and ValueError when the stream reports an error or stops early.
+    """
+    text = ""
+    for line in lines:
+        if not line.startswith(b"data: {"):
+            continue
+        event = json.loads(line[len(b"data: "):])
+        kind = event.get("type")
+        if kind in ("error", "response.failed", "response.incomplete"):
+            raise ValueError(f"image failed: {_reason(event)}")
+        if kind == "response.output_text.done":
+            text = event.get("text", "")
+        item = event.get("item") or {}
+        if item.get("type") == "image_generation_call" and item.get("result"):
+            return item["result"]
+        if kind == "response.completed":
+            raise BadRequest(f"model returned no image: {text.strip()[:300]}")
+    raise ValueError("the reply stopped before an image")
+
+
+def _generate(prompt, images):
     """Return one image's base64 from the model; images are (mime, bytes).
 
-    Raises BadRequest when the model answers without an image, and lets
-    urllib.error.HTTPError from cli-proxy-api propagate.
+    Raises as _read_events, and lets urllib.error.HTTPError from litellm
+    propagate.
     """
-    content = [{"type": "text", "text": prompt}]
+    content = [{"type": "input_text", "text": prompt}]
     for mime, data in images:
         b64 = base64.b64encode(data).decode()
-        content.append({"type": "image_url",
-                        "image_url": {"url": f"data:{mime};base64,{b64}"}})
-    body = json.dumps({"model": _MODEL,
-                       "messages": [{"role": "user", "content": content}]})
+        content.append({"type": "input_image",
+                        "image_url": f"data:{mime};base64,{b64}"})
+    body = json.dumps({
+        "model": _MODEL, "stream": True, "instructions": _INSTRUCTIONS,
+        "input": [{"role": "user", "content": content}],
+        "tools": [{"type": "image_generation", "output_format": "jpeg"}]})
     req = urllib.request.Request(
         _UPSTREAM, body.encode(), method="POST",
-        headers={"Content-Type": "application/json", "Authorization": auth})
+        headers={"Content-Type": "application/json", "Authorization":
+                 f"Bearer {os.environ['LITELLM_MASTER_KEY']}"})
     with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
-        choices = json.load(resp)["choices"]
-    if not choices:  # a blocked prompt can come back with no candidate
-        raise BadRequest("model returned no image (no choices)")
-    msg = choices[0]["message"]
-    for part in msg.get("images") or []:
-        url = part.get("image_url", {}).get("url", "")
-        if url.startswith("data:") and "," in url:
-            return url.split(",", 1)[1]
-    text = (msg.get("content") or "").strip()
-    raise BadRequest(f"model returned no image: {text[:300]}")
+        return _read_events(resp)
+
+
+def _allowed(auth):
+    """Return whether an Authorization header carries IMAGE_GEN_KEY."""
+    return hmac.compare_digest(
+        auth.encode(), f"Bearer {os.environ['IMAGE_GEN_KEY']}".encode())
 
 
 def _parse_edit_form(content_type, raw):
@@ -131,9 +171,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """Answer an images request with one generated image.
 
         200 with data[0].b64_json; 404 for another path; 411 without a
-        valid Content-Length; 400 for a bad request or a reply without
-        an image; cli-proxy-api's own error status passed through; 502
-        when it is unreachable, times out or its reply is malformed.
+        valid Content-Length; 401 without IMAGE_GEN_KEY; 400 for a bad
+        request or a reply without an image; litellm's own error status
+        passed through; 502 when it is unreachable, times out or its
+        reply is malformed.
         """
         path = self.path.split("?", 1)[0].rstrip("/")
         if not path.endswith(("/images/generations", "/images/edits")):
@@ -144,11 +185,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (TypeError, ValueError):
             return self.reply(411, {"error": {"message": "length required"}})
         raw = self.rfile.read(length)
-        auth = self.headers.get("Authorization", "")
+        if not _allowed(self.headers.get("Authorization", "")):
+            return self.reply(401, {"error": {"message": "wrong key"}})
         try:
             prompt, images = _parse_request(
                 path, self.headers.get("Content-Type", ""), raw)
-            b64 = _generate(auth, prompt, images)
+            b64 = _generate(prompt, images)
         except BadRequest as err:
             return self.reply(400, {"error": {"message": str(err)}})
         except urllib.error.HTTPError as err:

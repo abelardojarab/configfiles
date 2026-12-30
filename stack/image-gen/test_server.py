@@ -6,12 +6,16 @@ Run from the repository root:
 
 import http.client
 import json
+import os
 import threading
 import unittest
 from unittest import mock
 
 import server
 
+# pylint: disable=protected-access
+
+_KEYS = {"LITELLM_MASTER_KEY": "litellm", "IMAGE_GEN_KEY": "caller"}
 _BOUNDARY = "XBOUNDARYx"
 _FORM_TYPE = f"multipart/form-data; boundary={_BOUNDARY}"
 
@@ -52,14 +56,82 @@ class ParseTest(unittest.TestCase):
                                   "application/json", b"{")
 
     def test_size_becomes_orientation_hint(self):
-        self.assertIn("landscape", server._orientation_hint("1536x1024"))
-        self.assertIn("portrait", server._orientation_hint("1024x1536"))
-        self.assertEqual(server._orientation_hint("1024x1024"), "")
+        for size, word in (("1536x1024", "landscape"),
+                           ("1024x1536", "portrait"),
+                           ("1024x1024", "square")):
+            with self.subTest(size=size):
+                self.assertIn(word, server._orientation_hint(size))
         self.assertEqual(server._orientation_hint("auto"), "")
+        self.assertEqual(server._orientation_hint(None), "")
+
+
+def _events(*events):
+    """Return a Responses API event stream, as lines."""
+    return [b"event: x\n"] + [b"data: " + json.dumps(event).encode() + b"\n"
+                              for event in events] + [b"data: [DONE]\n"]
+
+
+_IMAGE = {"type": "response.output_item.done",
+          "item": {"type": "image_generation_call", "result": "QUJD"}}
+_STARTED = {"type": "response.output_item.added",
+            "item": {"type": "image_generation_call"}}
+_COMPLETED = {"type": "response.completed", "response": {"id": "r"}}
+
+
+class GenerateTest(unittest.TestCase):
+    """What reaches litellm, and what its event stream becomes."""
+
+    def test_sends_prompt_images_and_the_litellm_key(self):
+        reply = mock.MagicMock()
+        reply.__enter__.return_value = _events(_STARTED, _IMAGE)
+        with mock.patch.dict(os.environ, _KEYS), mock.patch.object(
+                server.urllib.request, "urlopen",
+                return_value=reply) as urlopen:
+            b64 = server._generate("an apple", [("image/png", b"ABC")])
+        self.assertEqual(b64, "QUJD")
+        req = urlopen.call_args[0][0]
+        body = json.loads(req.data)
+        self.assertEqual(req.get_header("Authorization"), "Bearer litellm")
+        self.assertEqual(body["input"][0]["content"], [
+            {"type": "input_text", "text": "an apple"},
+            {"type": "input_image",
+             "image_url": "data:image/png;base64,QUJD"}])
+        self.assertEqual(body["tools"], [
+            {"type": "image_generation", "output_format": "jpeg"}])
+        self.assertEqual(
+            (body["model"], body["stream"], body["instructions"]),
+            (server._MODEL, True, server._INSTRUCTIONS))
+        self.assertEqual(urlopen.call_args[1], {"timeout": server._TIMEOUT})
+
+    def test_refusal_gives_the_models_text(self):
+        with self.assertRaisesRegex(server.BadRequest, "cannot draw"):
+            server._read_events(_events(
+                {"type": "response.output_text.done",
+                 "text": "I cannot draw"}, _COMPLETED))
+
+    def test_failed_reply_gives_its_reason(self):
+        for event in (
+                {"type": "response.failed", "response": {
+                    "id": "r" * 400, "error": {"message": "usage limit"}}},
+                {"type": "response.incomplete", "response": {
+                    "incomplete_details": {"reason": "usage limit"}}},
+                {"type": "error", "error": {"message": "usage limit"}},
+                {"type": "error", "message": "usage limit"},
+                {"type": "error", "code": "usage limit"}):
+            with self.subTest(event=event), self.assertRaisesRegex(
+                    ValueError, "usage limit"):
+                server._read_events(_events(event))
+
+    def test_reply_that_stops_early_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, "stopped"):
+            server._read_events(_events(_STARTED))
 
 
 class HandlerTest(unittest.TestCase):
     def setUp(self):
+        patch = mock.patch.dict(os.environ, _KEYS)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.httpd = server.http.server.ThreadingHTTPServer(
             ("127.0.0.1", 0), server.Handler)
         threading.Thread(target=self.httpd.serve_forever,
@@ -67,9 +139,12 @@ class HandlerTest(unittest.TestCase):
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
 
-    def post(self, path, body, content_type="application/json"):
+    def post(self, path, body, auth="Bearer caller"):
         conn = http.client.HTTPConnection(*self.httpd.server_address)
-        conn.request("POST", path, body, {"Content-Type": content_type})
+        headers = {"Content-Type": "application/json"}
+        if auth:
+            headers["Authorization"] = auth
+        conn.request("POST", path, body, headers)
         resp = conn.getresponse()
         return resp.status, json.loads(resp.read())
 
@@ -88,15 +163,14 @@ class HandlerTest(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("no image", data["error"]["message"])
 
-    def test_empty_choices_is_400(self):
-        reply = mock.MagicMock()
-        reply.__enter__.return_value.read.return_value = b'{"choices": []}'
-        with mock.patch.object(server.urllib.request, "urlopen",
-                               return_value=reply):
-            status, data = self.post("/v1/images/generations",
-                                     json.dumps({"prompt": "an apple"}))
-        self.assertEqual(status, 400)
-        self.assertIn("no choices", data["error"]["message"])
+    def test_wrong_or_missing_key_is_401_and_makes_no_image(self):
+        for auth in ("Bearer no", None):
+            with self.subTest(auth=auth), mock.patch.object(
+                    server, "_generate") as generate:
+                status, _ = self.post("/v1/images/generations",
+                                      json.dumps({"prompt": "x"}), auth)
+                self.assertEqual(status, 401)
+                generate.assert_not_called()
 
     def test_unreachable_upstream_is_502(self):
         with mock.patch.object(server, "_generate",
