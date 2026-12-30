@@ -20,19 +20,20 @@ through GitHub Copilot's API with the Copilot CLI's login, and names
 the server aider-copilot.
 
 The client starts it over stdio, so aider sees the same files the
-client does: `uv run --script server.py`. One aider run at a time
-per account: Gemini and Opus share one Antigravity account, and a
-rejected request cools it down for both, so they share a lock; Copilot
-has its own. The lock files sit next to this file, which the host,
-code-server and Hermes all run from the same mounted path, so each lock
-covers all three.
+client does: `uv run --script server.py`. Gemini and Opus share a lock,
+so one of them runs at a time. They have separate logins while Gemini
+runs on 3.1 Pro; the lock is kept for a return to Gemini 4, which is on
+Opus's Antigravity account, where a rejected request cools both down.
+Copilot has its own. The lock files sit next to this file, which the
+host, code-server and Hermes all run from the same mounted path, so each
+lock covers all three.
 
 aider runs without git (it never commits or touches .gitignore) and
 keeps its history files in a temporary directory, not in workdir.
 
 aider runs in its own process group. When the call is cancelled (the
 client's TaskStop or a dropped request) or takes over _TIMEOUT, the whole
-group is stopped, and the account's lock is released only after that, so
+group is stopped, and the lock is released only after that, so
 no aider or child of it is still editing files when the next run starts.
 A cancelled call gets no reply, so files may be left half edited.
 """
@@ -58,10 +59,10 @@ from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
 
 # Per model: the server's name and wrapper, the model as the server's
 # instructions name it, what to tell the caller after a 429, and the
-# lock file of the account it runs on.
+# lock file it takes.
 _MODELS = {
-    "gemini": ("aider-gemini", "Gemini 4 Neon (xhigh effort)",
-               "Gemini rate-limited the request; the shared account may be "
+    "gemini": ("aider-gemini", "Gemini 3.1 Pro",
+               "Gemini rate-limited the request; the Gemini CLI login may be "
                "cooling down for 1-2 minutes.", ".aider-mcp.lock"),
     "opus": ("aider-opus", "Opus 5.5 (high effort) through litellm",
              "Antigravity's Opus quota rate-limited the request; it is "
@@ -139,7 +140,7 @@ def _read(path):
 
 @contextlib.asynccontextmanager
 async def _lock():
-    """Holds the account's run lock, shared by every client.
+    """Holds the model's run lock, shared by every client.
 
     Raises ToolError when another run holds it for over _LOCK_WAIT
     seconds. The lock is released on leaving the block, however it ends.

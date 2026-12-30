@@ -20,9 +20,9 @@ offered.
 It never starts itself, whatever the manifest says. It runs the calls
 Gemini makes and returns Gemini's answer and the calls it made.
 
-Gemini and Opus share one Antigravity account, and a rejected request
-cools it down for both, so a run takes the lock file aider-mcp's Gemini
-and Opus runs take.
+The model is Gemini 3.1 Pro, which cli-proxy-api serves with the Gemini
+CLI login, apart from its Antigravity login. A run takes the lock file
+aider-mcp's Gemini and Opus runs take, so Gemini has one run at a time.
 
 The client starts it over stdio, `uv run --script server.py`, with
 MCP_NETWORK and CLI_PROXY_URL set as manifest.yaml says.
@@ -68,7 +68,7 @@ def _setting(name, allowed=None):
 _NETWORK = _setting("MCP_NETWORK", ("host", "stack"))
 _PROXY_URL = _setting("CLI_PROXY_URL")
 _SELF = "ask-gemini"
-_MODEL = "gemini-4-neon-2-high"
+_MODEL = "gemini-3.1-pro-preview"
 _SYSTEM = (
     "You are a careful assistant answering one task for another "
     "program. Use the tools when they help. "
@@ -85,13 +85,13 @@ _MAX_TASK = 20_000
 _MAX_RESULT = 20_000
 _MAX_DETAIL = 2000  # of an error reply quoted in a ToolError
 _RATE_LIMITED_HINT = (
-    "Gemini rate-limited the request; the shared Antigravity account may "
-    "be cooling down for 1-2 minutes.")
+    "Gemini rate-limited the request; the Gemini CLI login may be cooling "
+    "down for 1-2 minutes.")
 
 mcp = MCPServer(
     _SELF,
     instructions=(
-        "Asks Gemini 4 Neon one task and returns its answer. Give it the "
+        "Asks Gemini 3.1 Pro one task and returns its answer. Give it the "
         "MCP groups (as in stack/mcp-groups/manifest.yaml) whose tools it "
         "may use, or none: it gets the tools a server marks read-only. "
         "It also gets every tool of a server the manifest marks "
@@ -305,7 +305,7 @@ async def _converse(task, tools, schemas, key):
 
 
 async def _lock():
-    """Take the Antigravity account's run lock, shared with aider-mcp.
+    """Take the Gemini run lock, shared with aider-mcp.
 
     Returns the open lock file; closing it unlocks. Raises ToolError when
     another run holds it for over _LOCK_WAIT seconds. flock has no
@@ -342,7 +342,7 @@ _ANNOTATIONS = ToolAnnotations(
 
 @mcp.tool(annotations=_ANNOTATIONS)
 async def ask_gemini(task: str, groups: list[str]) -> str:
-    """Ask Gemini 4 Neon one task; it may use the groups' offered tools.
+    """Ask Gemini 3.1 Pro one task; it may use the groups' offered tools.
 
     groups are manifest.yaml group names, such as web-info or local; an
     empty list gives Gemini no tools. Returns Gemini's answer, the tool
@@ -362,7 +362,7 @@ async def ask_gemini(task: str, groups: list[str]) -> str:
         raise ToolError("CLI_PROXY_API_KEY is not set in stack/.env")
     # Closing stack closes the servers, adding to problems any that fail.
     async with contextlib.AsyncExitStack() as stack:
-        # Starting servers uses no Antigravity request, so it runs before
+        # Starting servers uses no Gemini request, so it runs before
         # the lock and does not hold aider-gemini or aider-opus up.
         tools, schemas, problems = await _start(stack, manifest, names,
                                                 secrets)

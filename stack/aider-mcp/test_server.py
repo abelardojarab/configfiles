@@ -424,7 +424,7 @@ class ModelTest(unittest.TestCase):
         self.load(None)
 
     def test_each_model_sets_the_wrapper_server_name_and_instructions(self):
-        for model, command, text in ((None, "aider-gemini", "Gemini 4 Neon"),
+        for model, command, text in ((None, "aider-gemini", "Gemini 3.1 Pro"),
                                      ("gemini", "aider-gemini", "Gemini"),
                                      ("opus", "aider-opus", "Opus 5.5"),
                                      ("copilot", "aider-copilot",
@@ -436,8 +436,8 @@ class ModelTest(unittest.TestCase):
                                  (command, command))
                 self.assertIn(text, loaded.mcp.instructions)
 
-    def test_antigravity_models_share_a_lock_and_copilot_has_its_own(self):
-        # Gemini and Opus run on one Antigravity account; Copilot does not.
+    def test_gemini_and_opus_share_a_lock_and_copilot_has_its_own(self):
+        # Shared so that Gemini can go back to Gemini 4, on Opus's account.
         locks = {model: self.load(model)._LOCK_FILE
                  for model in ("gemini", "opus", "copilot")}
         self.assertEqual(locks["gemini"], locks["opus"])

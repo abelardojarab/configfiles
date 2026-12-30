@@ -1652,11 +1652,12 @@ services:
   # Wraps a Gemini CLI Code Assist Enterprise OAuth session as an
   # OpenAI-compatible endpoint that litellm-claude-proxy routes to.
   # https://github.com/router-for-me/CLIProxyAPI
-  # First-time setup: this build's `--help` has no standalone gemini-login
-  # flag -- Gemini/Code Assist auth goes through Google Antigravity's shared
-  # OAuth backend instead. Run `docker exec cli-proxy-api /CLIProxyAPI/CLIProxyAPI
-  # -antigravity-login -no-browser`, then open the printed URL and sign in
-  # with the Code Assist Enterprise account.
+  # Two logins. Gemini 3.1 Pro and older preview models use the Gemini CLI's,
+  # through the plugin in ~/containers/cli-proxy-api. Gemini 4, 3.8, helium
+  # and Opus use Google Antigravity's: run
+  # `docker exec cli-proxy-api /CLIProxyAPI/CLIProxyAPI -antigravity-login
+  # -no-browser`, then open the printed URL and sign in with the Code Assist
+  # Enterprise account.
   cli-proxy-api:
     image: eceasy/cli-proxy-api:latest
     container_name: cli-proxy-api

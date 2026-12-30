@@ -6,10 +6,11 @@
   gemini_models.py rename OLD NEW --apply
 
 The check compares the names with the live lists of cli-proxy-api (the
-Antigravity account) and GitHub Copilot, whose names start with copilot/.
-It also sends each cli-proxy-api name still offered, but for the image
-models, one small request, because Antigravity can answer a listed name
-from another model. It exits 1 when a name is gone, swapped or fails.
+Antigravity and Gemini CLI logins) and GitHub Copilot, whose names start
+with copilot/. It also sends each cli-proxy-api name still offered, but
+for the image models, one small request, because Antigravity can answer
+a listed name from another model. It exits 1 when a name is gone,
+swapped or fails.
 
 A rename leaves comments alone and prints them, copies each file to
 _BACKUPS first, and ends with the restarts and rebuilds it needs. Names
