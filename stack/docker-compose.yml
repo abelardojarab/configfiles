@@ -1821,6 +1821,7 @@ services:
       - MEMORY=8G
       - VIEW_DISTANCE=14
       - SIMULATION_DISTANCE=10
+      - DIFFICULTY=normal
       # Explicit UID/GID so files this container creates are owned by
       # abelardojara (501:501) rather than whichever host account happens
       # to already sit at the default uid 1000 on this machine.
