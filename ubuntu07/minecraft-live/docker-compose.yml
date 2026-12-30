@@ -17,7 +17,14 @@
 # Install, on ubuntu07:
 #   1. Copy this folder to ~/containers/minecraft-live/. Docker is a snap
 #      there and reads only what is under /home.
-#   2. mkdir -p replays shots && docker compose up -d --build
+#   2. Copy nvidia-uvm.service to /etc/systemd/system/ (the same unit as
+#      ubuntu06/glimmer/nvidia-uvm.service), run
+#      `sudo systemctl enable --now nvidia-uvm`, then restart the snap's
+#      Docker (`sudo systemctl restart
+#      snap.docker.nvidia-container-toolkit.service
+#      snap.docker.dockerd.service`) or reboot: a host that already booted
+#      without /dev/nvidia-uvm keeps Docker's stale device list until then.
+#   3. mkdir -p replays shots && docker compose up -d --build
 #
 # After a driver update, set NVIDIA_DRIVER to the new version and build
 # again: the image brings the driver's OpenGL and encoder libraries, which

@@ -1,0 +1,12 @@
+[Unit]
+Description=Create /dev/nvidia-uvm before Docker starts the GPU containers
+# The first writes the snap's list of the GPU's devices, the second is Docker.
+Before=snap.docker.nvidia-container-toolkit.service snap.docker.dockerd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/nvidia-modprobe -u -c 0
+
+[Install]
+WantedBy=multi-user.target
