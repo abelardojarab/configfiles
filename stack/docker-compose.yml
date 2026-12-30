@@ -358,7 +358,6 @@ services:
       - JWT_REFRESH_SECRET=${LIBRECHAT_JWT_REFRESH_SECRET:?set it in stack/.env}
       - GOOGLE_KEY=${GOOGLE_KEY}
       - ANTHROPIC_KEY=${ANTHROPIC_KEY}
-      - CLI_PROXY_API_KEY=${CLI_PROXY_API_KEY}
       # Agents' image tools, through image-gen to Gemini's image model.
       # image-gen ignores the model LibreChat sends and always uses its
       # own (gemini-nano-banana-3); this only satisfies the tool.

@@ -888,12 +888,16 @@ endpoints:
       # (jaraberrocal@google.com) as an OpenAI-compatible endpoint -- not the
       # AI Studio API. Model IDs are Antigravity's reasoning-effort-tagged
       # aliases, not bare Gemini API names; check them with
-      # ~/workspace/configfiles/stack/gemini-models/gemini_models.py.
-      apiKey: '${CLI_PROXY_API_KEY}'
-      baseURL: 'http://cli-proxy-api:8317/v1'
+      # ~/workspace/configfiles/stack/gemini-models/gemini_models.py. Each
+      # needs a litellm route of the same name (~/containers/litellm).
+      apiKey: '${LITELLM_MASTER_KEY}'
+      # Through litellm since 2026-12-30, for its fallbacks: Gemini 3.1 Pro
+      # for the Gemini 4 models, then Qwen, when the first choice fails.
+      # Opus has no fallback.
+      baseURL: 'http://litellm-claude-proxy:4000/v1'
       models:
-        # fetch: false -- cli-proxy-api's /v1/models also lists retired
-        # gemini-3.8-flash-* aliases (and ~100 others); show only these.
+        # fetch: false -- litellm's /v1/models lists all its routes, not
+        # only this endpoint's; show only these.
         # 2026-12-16: added neon-2-high, hydrogen, 3.8-flash and Antigravity's
         # opus-5.5-high (small quota: expect 429 "Individual quota reached").
         default: ['gemini-4-neon-xhigh', 'gemini-4-carbon-tiered', 'gemini-4-neon-2-high', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-helium-high', 'gemini-3.1-flash-lite', 'opus-5.5-high']
