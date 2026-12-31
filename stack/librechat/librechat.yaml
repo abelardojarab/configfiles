@@ -719,6 +719,18 @@ modelSpecs:
         maxContextTokens: 262144
     # GitHub Copilot presets, added 2026-12-17. maxContextTokens is each
     # model's max_prompt_tokens in api.githubcopilot.com/models.
+    - name: 'copilot-claude-opus-5-6-mcp'
+      label: 'Claude Opus 5.6 (Copilot) + MCP'
+      group: 'GitHub Copilot'
+      order: 14
+      description: 'Web/info and local MCP servers attached'
+      mcpServers: ['fetch', 'search', 'brave-search', 'context7', 'firecrawl',
+                   'stocks', 'weather', 'flights', 'filesystem', 'office',
+                   'drawio', 'jupyter', 'code', 'shell']
+      preset:
+        endpoint: 'GitHub Copilot'
+        model: 'copilot/claude-opus-5.6'
+        maxContextTokens: 200000
     - name: 'copilot-claude-sonnet-5-6-mcp'
       label: 'Claude Sonnet 5.6 (Copilot) + MCP'
       group: 'GitHub Copilot'
@@ -972,14 +984,14 @@ endpoints:
       # Added 2026-12-17; moved behind litellm the same day because Copilot
       # omits "role" from streamed tool-call chunks, so LangChain dropped
       # every tool call and agents answered empty. Only models Copilot serves
-      # on /chat/completions: it refuses Opus 5.5 and Fable there ("model not
-      # supported") and serves GPT models only on /responses. Uses the
+      # on /chat/completions: it serves GPT models only on /responses. Uses the
       # Copilot plan's quota, shared with the Copilot CLI and aider-copilot;
       # titles, one request per new chat, go to the smallest model, Haiku 5.5.
       apiKey: '${LITELLM_MASTER_KEY}'
       baseURL: 'http://litellm-claude-proxy:4000/v1'
       models:
         default:
+          - 'copilot/claude-opus-5.6'
           - 'copilot/claude-sonnet-5.6'
           - 'copilot/claude-sonnet-5'
           - 'copilot/claude-haiku-5.5'
