@@ -29,7 +29,7 @@ agent this script:
    commands in LibreChat's container;
 5. gives the orchestrators the mail server, unless some of its tools
    are selected already. The Mail agent is not one of their subagents:
-   LibreChat allows 10, and 3D Print has that place;
+   3D Print has that place;
 6. marks every tool of the servers in DEFER as deferred: the agent
    gets one tool-search tool and loads them on demand. Home Assistant
    (67 tools), the ops servers (over 140) and those in DEV (gitlab
