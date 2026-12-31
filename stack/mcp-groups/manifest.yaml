@@ -130,8 +130,8 @@ servers:
            /home/abelardojara/workspace/configfiles/stack/ask-gemini/server.py]
     env:
       MCP_NETWORK: {host: host, stack: stack}
-      CLI_PROXY_URL: {host: "http://127.0.0.1:8317/v1",
-                      stack: "http://cli-proxy-api:8317/v1"}
+      LITELLM_URL: {host: "http://127.0.0.1:4001/v1",
+                    stack: "http://litellm-claude-proxy:4000/v1"}
     timeout: 1080
 
   # documents

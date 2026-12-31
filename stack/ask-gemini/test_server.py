@@ -26,7 +26,7 @@ from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
 from mcp.types import (  # pylint: disable=import-error
     CallToolResult, ImageContent, TextContent, Tool, ToolAnnotations)
 
-os.environ.update(MCP_NETWORK="host", CLI_PROXY_URL="http://proxy/v1")
+os.environ.update(MCP_NETWORK="host", LITELLM_URL="http://proxy/v1")
 import server  # noqa: E402  pylint: disable=wrong-import-position
 
 _ASYNC_CLIENT = httpx2.AsyncClient  # PostTest patches the module's
@@ -102,15 +102,15 @@ class ServersTest(unittest.TestCase):
                   mock.patch.dict(os.environ, MCP_NETWORK=value),
                   self.assertRaisesRegex(SystemExit, "one of host, stack")):
                 server._setting("MCP_NETWORK", ("host", "stack"))
-        with (mock.patch.dict(os.environ, CLI_PROXY_URL=""),
+        with (mock.patch.dict(os.environ, LITELLM_URL=""),
               self.assertRaisesRegex(SystemExit, "manifest.yaml says$")):
-            server._setting("CLI_PROXY_URL")
+            server._setting("LITELLM_URL")
         with mock.patch.dict(os.environ):
-            del os.environ["CLI_PROXY_URL"]
-            with self.assertRaisesRegex(SystemExit, "CLI_PROXY_URL=''"):
-                server._setting("CLI_PROXY_URL")
-        with mock.patch.dict(os.environ, CLI_PROXY_URL="http://p"):
-            self.assertEqual(server._setting("CLI_PROXY_URL"), "http://p")
+            del os.environ["LITELLM_URL"]
+            with self.assertRaisesRegex(SystemExit, "LITELLM_URL=''"):
+                server._setting("LITELLM_URL")
+        with mock.patch.dict(os.environ, LITELLM_URL="http://p"):
+            self.assertEqual(server._setting("LITELLM_URL"), "http://p")
 
     def test_the_lock_is_aider_mcp_gemini_and_opus_lock(self):
         stack = pathlib.Path(__file__).resolve().parent.parent
@@ -386,7 +386,7 @@ class PostTest(unittest.IsolatedAsyncioTestCase):
         cases = (
             (lambda _request: httpx2.Response(500, text="x"),
              "answered 500: x"),
-            (unreachable(httpx2.ConnectError), "cannot reach cli-proxy-api"),
+            (unreachable(httpx2.ConnectError), "cannot reach litellm"),
             (unreachable(httpx2.ReadTimeout), "ReadTimeout: down"),
             (lambda _request: httpx2.Response(200, text="<html>"),
              "sent no message: <html>"),
@@ -428,7 +428,7 @@ class AskGeminiTest(unittest.IsolatedAsyncioTestCase):
             patcher = mock.patch.object(server, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.secrets = {"CLI_PROXY_API_KEY": "k"}
+        self.secrets = {"LITELLM_MASTER_KEY": "k"}
         self.lock_free_at_start = None  # fake_start sets it
         for name, function in (
                 ("load_manifest", lambda: _MANIFEST),
@@ -506,7 +506,7 @@ class AskGeminiTest(unittest.IsolatedAsyncioTestCase):
                   self.assertRaisesRegex(ToolError, expected)):
                 await server.ask_gemini(task, groups)
         self.secrets = {}
-        with self.assertRaisesRegex(ToolError, "CLI_PROXY_API_KEY"):
+        with self.assertRaisesRegex(ToolError, "LITELLM_MASTER_KEY"):
             await server.ask_gemini("ask", [])
 
     async def test_a_run_over_the_timeout_raises(self):

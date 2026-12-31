@@ -20,12 +20,13 @@ offered.
 It never starts itself, whatever the manifest says. It runs the calls
 Gemini makes and returns Gemini's answer and the calls it made.
 
-The model is Gemini 3.1 Pro, which cli-proxy-api serves with the Gemini
-CLI login, apart from its Antigravity login. A run takes the lock file
+The model is Gemini 3.1 Pro through litellm, which has no fallback for
+it. cli-proxy-api behind it serves the model with the Gemini CLI login,
+apart from its Antigravity login. A run takes the lock file
 aider-mcp's Gemini and Opus runs take, so Gemini has one run at a time.
 
 The client starts it over stdio, `uv run --script server.py`, with
-MCP_NETWORK and CLI_PROXY_URL set as manifest.yaml says.
+MCP_NETWORK and LITELLM_URL set as manifest.yaml says.
 """
 
 import asyncio
@@ -66,7 +67,7 @@ def _setting(name, allowed=None):
 
 
 _NETWORK = _setting("MCP_NETWORK", ("host", "stack"))
-_PROXY_URL = _setting("CLI_PROXY_URL")
+_LITELLM_URL = _setting("LITELLM_URL")
 _SELF = "ask-gemini"
 _MODEL = "gemini-3.1-pro-preview"
 _SYSTEM = (
@@ -78,7 +79,7 @@ _LOCK_WAIT = 300
 _STARTUP_TIMEOUT = 120  # all servers, started and their tools listed
 _START_TIMEOUT = 60  # one server, started and its tools listed
 _TIMEOUT = 600  # Gemini's turns and tool calls, once the lock is held
-_REQUEST_TIMEOUT = 300  # one request to cli-proxy-api
+_REQUEST_TIMEOUT = 300  # one request to litellm
 _TOOL_TIMEOUT = 180  # one tool call
 _MAX_TURNS = 25
 _MAX_TASK = 20_000
@@ -205,26 +206,26 @@ async def _close(name, started, problems):
 
 
 async def _post(body, key):
-    """Send one chat request to cli-proxy-api; return the reply's message.
+    """Send one chat request to litellm; return the reply's message.
 
     The request is async, so cancelling the run (its timeout, or the
     client) closes it before the lock is released. Raises ToolError for
-    an HTTP error (saying when it is a rate limit), for cli-proxy-api
+    an HTTP error (saying when it is a rate limit), for litellm
     unreachable or over _REQUEST_TIMEOUT, or for a reply with no message.
     """
     try:
         async with httpx2.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
             response = await client.post(
-                f"{_PROXY_URL}/chat/completions", json=body,
+                f"{_LITELLM_URL}/chat/completions", json=body,
                 headers={"Authorization": f"Bearer {key}"})
     except httpx2.HTTPError as error:
-        raise ToolError(f"cannot reach cli-proxy-api at {_PROXY_URL}: "
+        raise ToolError(f"cannot reach litellm at {_LITELLM_URL}: "
                         f"{type(error).__name__}: {error}") from None
     detail = response.text[:_MAX_DETAIL]
     if response.is_error:
         hint = (f"\n{_RATE_LIMITED_HINT}"
                 if response.status_code == 429 else "")
-        raise ToolError(f"cli-proxy-api answered {response.status_code}: "
+        raise ToolError(f"litellm answered {response.status_code}: "
                         f"{detail}{hint}")
     try:
         message = response.json()["choices"][0]["message"]
@@ -232,7 +233,7 @@ async def _post(body, key):
     except (ValueError, LookupError, TypeError):
         message = None
     if not isinstance(message, dict):
-        raise ToolError(f"cli-proxy-api sent no message: {detail}")
+        raise ToolError(f"litellm sent no message: {detail}")
     return message
 
 
@@ -348,8 +349,8 @@ async def ask_gemini(task: str, groups: list[str]) -> str:
     empty list gives Gemini no tools. Returns Gemini's answer, the tool
     calls it made and any server problems (_start's). Raises ToolError
     for an empty or too long task, an unknown group, a missing
-    CLI_PROXY_API_KEY, another run holding the lock, an error from
-    or a bad reply from cli-proxy-api (saying when it is a rate limit),
+    LITELLM_MASTER_KEY, another run holding the lock, an error from
+    or a bad reply from litellm (saying when it is a rate limit),
     an empty answer, or a run over _TIMEOUT seconds.
     """
     if not task.strip() or len(task) > _MAX_TASK:
@@ -357,9 +358,9 @@ async def ask_gemini(task: str, groups: list[str]) -> str:
     manifest = mcp_sync.load_manifest()
     names = _servers(manifest, groups)
     secrets = mcp_sync.env_secrets()
-    key = secrets.get("CLI_PROXY_API_KEY")
+    key = secrets.get("LITELLM_MASTER_KEY")
     if not key:
-        raise ToolError("CLI_PROXY_API_KEY is not set in stack/.env")
+        raise ToolError("LITELLM_MASTER_KEY is not set in stack/.env")
     # Closing stack closes the servers, adding to problems any that fail.
     async with contextlib.AsyncExitStack() as stack:
         # Starting servers uses no Gemini request, so it runs before
