@@ -1735,24 +1735,6 @@ services:
       - HERMES_DASHBOARD_FILES_ROOT=/home/abelardojara/workspace
     command: ["gateway", "run"]
 
-  open-webui:
-    image: ghcr.io/open-webui/open-webui:main
-    container_name: open-webui
-    restart: unless-stopped
-    depends_on:
-      - vllm
-      # vllm:
-      #   condition: service_healthy
-    ports:
-      - "8091:8080"
-    environment:
-      - OPENAI_API_BASE_URL=http://vllm:8000/v1
-      - OPENAI_API_KEY=not-needed
-      - ENABLE_OLLAMA_API=true
-      - OLLAMA_BASE_URL=http://192.168.3.13:11434
-    volumes:
-      - ~/containers/open-webui:/app/backend/data
-
   onlyoffice-documentserver:
     image: onlyoffice/documentserver:9.4.0.1
     container_name: onlyoffice-documentserver
