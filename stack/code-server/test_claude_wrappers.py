@@ -84,7 +84,7 @@ class WrapperTest(unittest.TestCase):
                 if line.startswith(str(self.bin / "claude "))]
 
     def test_each_orchestrator_name_picks_its_agent_and_window(self):
-        for planner, tokens in (("astra", 922000), ("glimmer", 262144),
+        for planner, tokens in (("astra", 272000), ("glimmer", 262144),
                                 ("mistral5", 262144), ("qwen", 131072),
                                 ("sonnet", 200000)):
             with self.subTest(planner=planner):
