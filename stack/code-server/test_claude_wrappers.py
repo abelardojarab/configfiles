@@ -96,7 +96,8 @@ class WrapperTest(unittest.TestCase):
                 self.assertIn(f"tokens={tokens}", log)
                 self.assertIn(
                     "claude-agents-json repos-ci ops mail minecraft "
-                    "nextcloud browser 3d-print\n", log)
+                    "nextcloud browser 3d-print live-data documents\n",
+                    log)
 
     def test_qwen_and_mistral5_pick_their_model(self):
         for name in ("claude-qwen", "claude-mistral5"):

@@ -16,7 +16,7 @@ _NO_SELF = {"glimmer": {"glimmer-implementer", "glimmer-ubuntu06-implementer"},
             "qwen": {"qwen4-implementer"}}
 
 _HELPERS = ("repos-ci", "ops", "mail", "minecraft", "nextcloud", "browser",
-            "3d-print")
+            "3d-print", "live-data", "documents")
 
 
 def _agents(text):
@@ -62,9 +62,15 @@ class RenderTest(unittest.TestCase):
                 self.assertIn(", TaskStop, ", text)
                 self.assertNotIn("no TaskStop tool", text)
 
-    def test_every_planner_has_the_flight_lookup_and_drafts_mail_only(self):
+    def test_no_planner_loads_the_live_data_or_diagram_tools(self):
+        for name, text in render.render_profiles("host").items():
+            with self.subTest(planner=name):
+                self.assertNotRegex(
+                    text, r"mcp__(flights|stocks|weather|drawio)__")
+                self.assertIn("mcp__office__make_document", text)
+
+    def test_every_planner_drafts_mail_only(self):
         for text in render.render_profiles("host").values():
-            self.assertIn("mcp__flights__get_flight_status", text)
             self.assertNotIn("drafting or sending", text)
             self.assertIn("draft only", text)
 
