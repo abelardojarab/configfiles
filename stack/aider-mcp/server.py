@@ -12,8 +12,8 @@ caller's working directory, and returns aider's reply and the diff of
 the files it was given. The caller's own model never reaches Gemini; the task
 text does.
 
-AIDER_MCP_MODEL=opus runs the aider-opus wrapper instead, on Opus 5.5
-through litellm's antigravity/opus-5.5-high (also on Antigravity), and
+AIDER_MCP_MODEL=opus runs the aider-opus wrapper instead, on litellm's
+opus route (Opus 5.5 on Antigravity, then Opus 5.6 on Copilot), and
 names the server aider-opus; gemini, the default, keeps aider-gemini.
 AIDER_MCP_MODEL=copilot runs aider-copilot, on Claude Sonnet 5.6
 through GitHub Copilot's API with the Copilot CLI's login, and names
@@ -64,10 +64,10 @@ _MODELS = {
     "gemini": ("aider-gemini", "Gemini 3.1 Pro",
                "Gemini rate-limited the request; the Gemini CLI login may be "
                "cooling down for 1-2 minutes.", ".aider-mcp.lock"),
-    "opus": ("aider-opus", "Opus 5.5 (high effort) through litellm",
-             "Antigravity's Opus quota rate-limited the request; it is "
-             "small and may be used up for hours, so hand the task to "
-             "another coder.", ".aider-mcp.lock"),
+    "opus": ("aider-opus", "Claude Opus through litellm",
+             "Opus is rate-limited on Antigravity and on its Copilot "
+             "fallback; the quotas may be used up for hours, so hand the "
+             "task to another coder.", ".aider-mcp.lock"),
     "copilot": ("aider-copilot",
                 "Claude Sonnet 5.6 (high effort) through GitHub Copilot",
                 "GitHub Copilot rate-limited the request; try again later "

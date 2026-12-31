@@ -137,8 +137,8 @@ class AiderCodeTest(unittest.IsolatedAsyncioTestCase):
         self.run_aider(output=_RATE_LIMITED)
         with mock.patch.object(server, "_RATE_LIMITED_HINT",
                                server._MODELS["opus"][2]):
-            with self.assertRaisesRegex(ToolError, "Opus quota(.|\n)*another "
-                                        "coder"):
+            with self.assertRaisesRegex(ToolError, "Opus is rate-limited"
+                                        "(.|\n)*another coder"):
                 await self.code()
 
     async def test_giving_up_on_another_error_raises_without_the_hint(self):
@@ -426,7 +426,7 @@ class ModelTest(unittest.TestCase):
     def test_each_model_sets_the_wrapper_server_name_and_instructions(self):
         for model, command, text in ((None, "aider-gemini", "Gemini 3.1 Pro"),
                                      ("gemini", "aider-gemini", "Gemini"),
-                                     ("opus", "aider-opus", "Opus 5.5"),
+                                     ("opus", "aider-opus", "Claude Opus"),
                                      ("copilot", "aider-copilot",
                                       "Sonnet 5.6 (high effort) through "
                                       "GitHub Copilot")):
