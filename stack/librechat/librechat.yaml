@@ -606,17 +606,17 @@ modelSpecs:
         model: 'gemini-3.1-pro-preview'
         maxContextTokens: 1000000
     - name: 'opus-mcp'
-      label: 'Claude Opus (5.5, backup 5.6) + MCP'
+      label: 'Claude Opus 5.5 + MCP'
       group: 'Gemini'
       order: 6
       description: 'Web/info and local MCP servers attached'
       mcpServers: ['fetch', 'search', 'brave-search', 'context7', 'firecrawl', 'stocks', 'weather', 'flights', 'filesystem', 'office', 'drawio', 'jupyter', 'code', 'shell']
       preset:
         endpoint: 'Gemini (Code Assist Enterprise)'
-        model: 'opus'
+        model: 'opus-5.5'
         maxContextTokens: 200000
     - name: 'sonnet-mcp'
-      label: 'Claude Sonnet (5.5, backup 5.6) + MCP'
+      label: 'Claude Sonnet 5.5 + MCP'
       group: 'Gemini'
       order: 6
       description: 'Web/info and local MCP servers attached'
@@ -625,7 +625,7 @@ modelSpecs:
                    'drawio', 'jupyter', 'code', 'shell']
       preset:
         endpoint: 'Gemini (Code Assist Enterprise)'
-        model: 'sonnet'
+        model: 'sonnet-5.5'
         maxContextTokens: 200000
     - name: 'gpt-6-2-astra-mcp'
       label: 'GPT-6.2 Astra + MCP'
@@ -913,13 +913,13 @@ endpoints:
       apiKey: '${LITELLM_MASTER_KEY}'
       # Through litellm since 2026-12-30, for its fallbacks: Gemini 3.1 Pro
       # for the other Gemini models, then Qwen, when the first choice fails.
-      # opus and sonnet (5.5 on Antigravity) fall back to 5.6 on Copilot.
+      # opus-5.5 and sonnet-5.5 try Antigravity, then Copilot.
       baseURL: 'http://litellm-claude-proxy:4000/v1'
       models:
         # fetch: false -- litellm's /v1/models lists all its routes, not
         # only this endpoint's; show only these.
         # 2026-12-16: added hydrogen, 3.8-flash and Antigravity's
-        # Opus (small quota: 429 "Individual quota reached"), now opus.
+        # Opus (small quota: 429 "Individual quota reached"), now opus-5.5.
         default:
           - 'gemini-4-neon-xhigh'
           - 'gemini-4-carbon-high'
@@ -929,8 +929,8 @@ endpoints:
           - 'gemini-helium-high'
           - 'gemini-3.1-flash-lite'
           - 'gemini-3.1-pro-preview'
-          - 'opus'
-          - 'sonnet'
+          - 'opus-5.5'
+          - 'sonnet-5.5'
         fetch: false
       titleConvo: true
       titleModel: 'gemini-4-neon-xhigh'

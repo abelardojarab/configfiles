@@ -1,4 +1,4 @@
-"""Tests for aider-orchestrator, aider-glimmer, -mistral5 and -qwen.
+"""Tests for aider-orchestrator, aider-glimmer, -mistral5, -opus and -qwen.
 
 Runs each script with a stub aider that records how it was called and
 the endpoints it got.
@@ -81,6 +81,10 @@ class AiderWrapperTest(unittest.TestCase):
              f"openai={_LITELLM} key=k ollama="),
             ("aider-mistral5",
              "aider --model openai/mistral-5-nano "
+             "--no-show-model-warnings --no-detect-urls hi",
+             f"openai={_LITELLM} key=k ollama="),
+            ("aider-opus",
+             "aider --model openai/opus-5.5 "
              "--no-show-model-warnings --no-detect-urls hi",
              f"openai={_LITELLM} key=k ollama="),
             ("aider-qwen",

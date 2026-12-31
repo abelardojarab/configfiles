@@ -1,6 +1,6 @@
 #!/bin/sh
-# Aider on Claude Opus through litellm's opus route (Opus 5.5 on
-# Antigravity, then Opus 5.6 on Copilot), as code-server's
+# Aider on Claude Opus 5.5 through litellm's opus-5.5 route
+# (Antigravity first, then Copilot), as code-server's
 # stack/code-server/aider-opus. Hermes uses host networking, so litellm
 # is the host's port 4001, not its name on the stack's network. The key
 # comes from LITELLM_MASTER_KEY, which ~/.hermes/config.yaml passes from
@@ -13,5 +13,5 @@
 # URL-like string it writes into the chat.
 export OPENAI_API_BASE="http://127.0.0.1:4001/v1"
 export OPENAI_API_KEY="${LITELLM_MASTER_KEY:?set in ~/.hermes/.env}"
-exec aider --model openai/opus \
+exec aider --model openai/opus-5.5 \
   --no-show-model-warnings --no-detect-urls "$@"
