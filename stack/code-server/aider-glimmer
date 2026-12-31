@@ -1,5 +1,5 @@
 #!/bin/sh
-# Aider on Muse Glimmer 1.5 30B, llama.cpp on the RTX 4090, through
+# Aider on Muse Glimmer 1.5 30B, llama.cpp on one of two GPUs, through
 # litellm, as the host's aider-glimmer. The first request after 10 idle
 # minutes loads the model, and litellm answers from qwen3.8-27b if it
 # cannot. The model's window comes from ~/.aider.model.metadata.json, a

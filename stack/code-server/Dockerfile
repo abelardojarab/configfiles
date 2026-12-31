@@ -522,8 +522,8 @@ RUN python3 -m venv /opt/aider \
 # reaches its proxy or API here.
 COPY --chmod=0755 aider-gemini aider-opus aider-sonnet /usr/local/bin/
 
-# aider-qwen, aider on thunderx2's Ollama, aider-glimmer and
-# aider-mistral5, on Muse Glimmer 1.5 and Mistral 5 Nano through litellm, and
+# aider-qwen, aider-glimmer and aider-mistral5, aider on Qwen4 35B-A3B,
+# Muse Glimmer 1.5 and Mistral 5 Nano through litellm, and
 # aider-orchestrator under the four names it picks its planner and
 # editor models from, as on the host; see each script.
 COPY --chmod=0755 aider-glimmer aider-mistral5 aider-qwen \

@@ -19,9 +19,7 @@ _STUB = """#!/bin/sh
 """
 _ARCHITECT = ("aider --architect --yes-always --no-show-model-warnings "
               "--no-detect-urls")
-_THUNDERX2 = "http://100.93.48.70:11434"
 _LITELLM = "http://litellm-claude-proxy:4000/v1"
-_VLLM = "http://vllm:8000/v1"
 
 
 class AiderWrapperTest(unittest.TestCase):
@@ -75,8 +73,8 @@ class AiderWrapperTest(unittest.TestCase):
              f"{_ARCHITECT} --model openai/mistral-5-nano {editor} hi",
              f"openai={_LITELLM} key=k ollama="),
             ("aider-orchestrator-qwen",
-             f"{_ARCHITECT} --model ollama_chat/qwen4:35b-a3b {editor} hi",
-             f"openai={_VLLM} key=not-needed ollama={_THUNDERX2}"),
+             f"{_ARCHITECT} --model openai/qwen4-35b-a3b {editor} hi",
+             f"openai={_LITELLM} key=k ollama="),
             ("aider-glimmer",
              "aider --model openai/muse-glimmer-1.5 "
              "--no-show-model-warnings --no-detect-urls hi",
@@ -86,9 +84,9 @@ class AiderWrapperTest(unittest.TestCase):
              "--no-show-model-warnings --no-detect-urls hi",
              f"openai={_LITELLM} key=k ollama="),
             ("aider-qwen",
-             "aider --model ollama_chat/qwen4:35b-a3b "
+             "aider --model openai/qwen4-35b-a3b "
              "--no-show-model-warnings --no-detect-urls hi",
-             f"openai= key= ollama={_THUNDERX2}"),
+             f"openai={_LITELLM} key=k ollama="),
         )
         for name, command, endpoints in cases:
             with self.subTest(name=name):

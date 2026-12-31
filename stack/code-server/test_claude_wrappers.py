@@ -71,7 +71,7 @@ class WrapperTest(unittest.TestCase):
                     f"{self.bin}/.claude/orchestrator-permissions.json "
                     "--permission-mode dontAsk")
         elif name == "claude-qwen":
-            line = (f"claude --model qwen-thunderx2 --bare {config}.json "
+            line = (f"claude --model qwen4-35b-a3b --bare {config}.json "
                     f"--strict-mcp-config {agents} --permission-mode manual")
         else:
             line = (f"claude --model mistral-5-nano {config}.json "

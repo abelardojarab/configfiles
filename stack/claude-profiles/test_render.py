@@ -11,7 +11,7 @@ import unittest
 
 import render
 
-_NO_SELF = {"glimmer": {"glimmer-implementer", "glimmer-ubuntu06-implementer"},
+_NO_SELF = {"glimmer": {"glimmer-implementer"},
             "mistral5": {"mistral5-implementer"},
             "qwen": {"qwen4-implementer"}}
 
