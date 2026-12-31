@@ -1,4 +1,4 @@
-"""Tests for aider-orchestrator, aider-glimmer, -mistral5, -opus and -qwen.
+"""Tests for the aider-* wrappers here and in stack/hermes.
 
 Runs each script with a stub aider that records how it was called and
 the endpoints it got.
@@ -20,6 +20,7 @@ _STUB = """#!/bin/sh
 _ARCHITECT = ("aider --architect --yes-always --no-show-model-warnings "
               "--no-detect-urls")
 _LITELLM = "http://litellm-claude-proxy:4000/v1"
+_HERMES = _HERE.parent / "hermes"
 
 
 class AiderWrapperTest(unittest.TestCase):
@@ -32,8 +33,8 @@ class AiderWrapperTest(unittest.TestCase):
         (self.bin / "aider").write_text(_STUB)
         (self.bin / "aider").chmod(0o755)
 
-    def run_as(self, name, *args, **env):
-        """Runs the script as name; returns (exit code, the stub's log).
+    def run_as(self, name, *args, folder=_HERE, **env):
+        """Runs folder's script as name; returns (exit code, the stub's log).
 
         An aider-orchestrator* name runs aider-orchestrator through a
         symlink of that name. env None values unset the variable.
@@ -41,8 +42,9 @@ class AiderWrapperTest(unittest.TestCase):
         script = ("aider-orchestrator"
                   if name.startswith("aider-orchestrator") else name)
         link = self.bin / name
-        if not link.exists():
-            link.symlink_to(_HERE / script)
+        if link.is_symlink():  # perhaps another folder's script
+            link.unlink()
+        link.symlink_to(folder / script)
         environ = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin",
                        LOG=str(self.log), LITELLM_MASTER_KEY="k")
         for key in ("OPENAI_API_BASE", "OPENAI_API_KEY", "OLLAMA_API_BASE"):
@@ -83,6 +85,17 @@ class AiderWrapperTest(unittest.TestCase):
              "aider --model openai/mistral-5-nano "
              "--no-show-model-warnings --no-detect-urls hi",
              f"openai={_LITELLM} key=k ollama="),
+            ("aider-gemini",
+             "aider --alias pro:openai/gemini-3.1-pro-preview "
+             "--alias neon:openai/gemini-4-neon-xhigh "
+             "--alias carbon:openai/gemini-4-carbon-high --model pro "
+             "--no-show-model-warnings --no-detect-urls hi",
+             f"openai={_LITELLM} key=k ollama="),
+            ("aider-sonnet",
+             "aider --model openai/copilot/claude-sonnet-5.6 "
+             "--reasoning-effort high --no-check-model-accepts-settings "
+             "--no-show-model-warnings --no-detect-urls hi",
+             f"openai={_LITELLM} key=k ollama="),
             ("aider-opus",
              "aider --model openai/opus-5.5 "
              "--no-show-model-warnings --no-detect-urls hi",
@@ -98,10 +111,30 @@ class AiderWrapperTest(unittest.TestCase):
                 self.assertEqual(code, 0)
                 self.assertEqual(log, f"{self.bin}/{command}\n{endpoints}\n")
 
+    def test_hermes_copies_differ_only_in_the_address(self):
+        for name in ("aider-gemini", "aider-opus", "aider-sonnet"):
+            with self.subTest(name=name):
+                _, here = self.run_as(name, "hi")
+                code, log = self.run_as(name, "hi", folder=_HERMES)
+                self.assertEqual(code, 0)
+                self.assertEqual(log, here.replace(
+                    _LITELLM, "http://127.0.0.1:4001/v1"))
+                self.assertNotEqual(log, here)
+
+    def test_hermes_copies_need_the_master_key(self):
+        names = ("aider-gemini", "aider-opus", "aider-sonnet")
+        for name, key in itertools.product(names, (None, "")):
+            with self.subTest(name=name, key=key):
+                code, log = self.run_as(name, folder=_HERMES,
+                                        LITELLM_MASTER_KEY=key)
+                self.assertNotEqual(code, 0)
+                self.assertEqual(log, "")
+
     def test_the_litellm_wrappers_need_the_master_key(self):
         names = ("aider-orchestrator-astra", "aider-orchestrator-glimmer",
                  "aider-orchestrator-mistral5", "aider-glimmer",
-                 "aider-mistral5")
+                 "aider-mistral5", "aider-gemini", "aider-opus",
+                 "aider-sonnet", "aider-qwen", "aider-orchestrator-qwen")
         for name, key in itertools.product(names, (None, "")):
             with self.subTest(name=name, key=key):
                 code, log = self.run_as(name, LITELLM_MASTER_KEY=key)

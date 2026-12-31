@@ -1305,9 +1305,8 @@ services:
       # The host's admin kubeconfig, for kubectl; outside /config so
       # kubectl's cache in ~/.kube stays writable.
       - KUBECONFIG=/kube/config
-      # For aider-gemini, which calls cli-proxy-api with it.
-      - CLI_PROXY_API_KEY=${CLI_PROXY_API_KEY}
-      # For aider-opus, which calls litellm-claude-proxy with it.
+      # For the aider-* and claude-* wrappers, which call
+      # litellm-claude-proxy with it.
       - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY}
     volumes:
        - /var/run/docker.sock:/var/run/docker.sock

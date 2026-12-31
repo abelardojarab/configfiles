@@ -16,8 +16,8 @@ AIDER_MCP_MODEL=opus runs the aider-opus wrapper instead, on litellm's
 opus-5.5 route (Antigravity first, then Copilot), and
 names the server aider-opus; gemini, the default, keeps aider-gemini.
 AIDER_MCP_MODEL=sonnet runs aider-sonnet, on Claude Sonnet 5.6
-through GitHub Copilot's API with the Copilot CLI's login, and names
-the server aider-sonnet.
+through litellm's GitHub Copilot route, and names the server
+aider-sonnet. aider-gemini goes through litellm too.
 
 The client starts it over stdio, so aider sees the same files the
 client does: `uv run --script server.py`. Gemini and Opus share a lock,
