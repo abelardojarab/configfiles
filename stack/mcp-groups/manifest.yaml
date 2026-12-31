@@ -18,7 +18,7 @@ groups:
   web-info: [fetch, search, brave-search, context7, firecrawl]
   live-data: [stocks, weather, flights]
   local: [filesystem, jupyter, code, aider-gemini, aider-opus,
-          aider-copilot, ask-gemini]
+          aider-sonnet, ask-gemini]
   documents: [office, drawio]
   repos-ci: [github, gitlab, jenkins]
   ops: [grafana, homeassistant, kubernetes, slurm, zabbix, portainer,
@@ -117,10 +117,10 @@ servers:
     args: *aider
     env: {AIDER_MCP_MODEL: opus}
     timeout: 1260
-  aider-copilot:
+  aider-sonnet:
     command: uv
     args: *aider
-    env: {AIDER_MCP_MODEL: copilot}
+    env: {AIDER_MCP_MODEL: sonnet}
     timeout: 1260
   # Up to 120s starting servers, 300s waiting for aider's lock and 600s
   # for Gemini, plus 60s to spare.

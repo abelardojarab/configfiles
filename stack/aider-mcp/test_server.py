@@ -427,7 +427,7 @@ class ModelTest(unittest.TestCase):
         for model, command, text in ((None, "aider-gemini", "Gemini 3.1 Pro"),
                                      ("gemini", "aider-gemini", "Gemini"),
                                      ("opus", "aider-opus", "Claude Opus"),
-                                     ("copilot", "aider-copilot",
+                                     ("sonnet", "aider-sonnet",
                                       "Sonnet 5.6 (high effort) through "
                                       "GitHub Copilot")):
             with self.subTest(model=model):
@@ -436,18 +436,18 @@ class ModelTest(unittest.TestCase):
                                  (command, command))
                 self.assertIn(text, loaded.mcp.instructions)
 
-    def test_gemini_and_opus_share_a_lock_and_copilot_has_its_own(self):
+    def test_gemini_and_opus_share_a_lock_and_sonnet_has_its_own(self):
         # Shared so that Gemini can go back to Gemini 4, on Opus's account.
         locks = {model: self.load(model)._LOCK_FILE
-                 for model in ("gemini", "opus", "copilot")}
+                 for model in ("gemini", "opus", "sonnet")}
         self.assertEqual(locks["gemini"], locks["opus"])
-        self.assertNotEqual(locks["copilot"], locks["gemini"])
-        self.assertEqual(locks["copilot"].parent, locks["gemini"].parent)
+        self.assertNotEqual(locks["sonnet"], locks["gemini"])
+        self.assertEqual(locks["sonnet"].parent, locks["gemini"].parent)
 
     def test_an_unknown_model_stops_the_server_naming_the_known_ones(self):
         with self.assertRaisesRegex(SystemExit,
-                                    "known: copilot, gemini, opus"):
-            self.load("sonnet")
+                                    "known: gemini, opus, sonnet"):
+            self.load("copilot")
 
 
 if __name__ == "__main__":

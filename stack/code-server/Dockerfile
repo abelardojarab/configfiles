@@ -518,9 +518,9 @@ RUN python3 -m venv /opt/aider \
 
 # aider-gemini, which points aider at cli-proxy-api's Gemini 3.1 Pro
 # or Gemini 4, aider-opus, at litellm's opus route, and
-# aider-copilot, at GitHub Copilot's API; see each script for how it
+# aider-sonnet, at GitHub Copilot's API; see each script for how it
 # reaches its proxy or API here.
-COPY --chmod=0755 aider-gemini aider-opus aider-copilot /usr/local/bin/
+COPY --chmod=0755 aider-gemini aider-opus aider-sonnet /usr/local/bin/
 
 # aider-qwen, aider on thunderx2's Ollama, aider-glimmer and
 # aider-mistral5, on Muse Glimmer 1.5 and Mistral 5 Nano through litellm, and
