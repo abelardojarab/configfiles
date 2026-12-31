@@ -695,7 +695,7 @@ modelSpecs:
       mcpServers: ['fetch', 'search', 'brave-search', 'context7', 'firecrawl', 'stocks', 'weather', 'flights', 'filesystem', 'office', 'drawio', 'jupyter', 'code', 'shell']
       preset:
         endpoint: 'Ollama (Mistral 5 Nano)'
-        model: 'mistral-5-nano:95b'
+        model: 'mistral-5-nano'
         maxContextTokens: 262144
     - name: 'qwen4-35b-a3b-mcp'
       label: 'Qwen4 35B-A3B + MCP'
@@ -846,11 +846,13 @@ endpoints:
       - ocr
   custom:
     - name: 'vLLM (Qwen3.8-27B)'
-      apiKey: 'not-needed'
-      baseURL: 'http://vllm:8000/v1'
+      # Through litellm since 2026-12-31. The name still says vLLM because
+      # saved presets and an agent refer to it.
+      apiKey: '${LITELLM_MASTER_KEY}'
+      baseURL: 'http://litellm-claude-proxy:4000/v1'
       models:
         default: ['qwen3.8-27b']
-        fetch: true
+        fetch: false
       titleConvo: true
       titleModel: 'qwen3.8-27b'
       modelDisplayLabel: 'Qwen3.8-27B (local vLLM, coding)'
@@ -871,20 +873,19 @@ endpoints:
       modelDisplayLabel: 'Muse Glimmer 1.5 (local)'
 
     - name: 'Ollama (Mistral 5 Nano)'
-      # ubuntu03's vLLM since 2026-12-26. The name still says Ollama because
-      # saved chats and the Mistral 5 Orchestrator agent refer to it, and
-      # vLLM answers to the old model name too. Reasoning effort can only be
-      # low, high or max.
-      apiKey: 'not-needed'
-      baseURL: 'http://192.168.3.13:8000/v1'
+      # ubuntu03's vLLM since 2026-12-26, through litellm since 2026-12-31.
+      # The name still says Ollama because the two Mistral 5 agents refer to
+      # it. The model has only the reasoning efforts low, high and max;
+      # litellm changes another one to the nearest of them.
+      apiKey: '${LITELLM_MASTER_KEY}'
+      baseURL: 'http://litellm-claude-proxy:4000/v1'
       models:
-        default: ['mistral-5-nano:95b']
-        fetch: true
+        default: ['mistral-5-nano']
+        fetch: false
       titleConvo: true
-      titleModel: 'mistral-5-nano:95b'
+      titleModel: 'mistral-5-nano'
       modelDisplayLabel: 'Mistral 5 Nano (ubuntu03, general)'
-      # This endpoint reaches ubuntu03 directly, not through litellm. The
-      # model always thinks first; max_tokens leaves room for that and
+      # The model always thinks first; max_tokens leaves room for that and
       # bounds a bad run.
       addParams:
         max_tokens: 32768
