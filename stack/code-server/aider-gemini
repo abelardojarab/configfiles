@@ -17,5 +17,5 @@ export OPENAI_API_BASE="http://cli-proxy-api:8317/v1"
 export OPENAI_API_KEY="${CLI_PROXY_API_KEY:?set in docker-compose.yml}"
 exec aider --alias pro:openai/gemini-3.1-pro-preview \
   --alias neon:openai/gemini-4-neon-xhigh \
-  --alias carbon:openai/gemini-4-carbon-tiered --model pro \
+  --alias carbon:openai/gemini-4-carbon-high --model pro \
   --no-show-model-warnings --no-detect-urls "$@"
