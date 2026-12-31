@@ -517,7 +517,7 @@ RUN python3 -m venv /opt/aider \
  && ln -s /opt/aider/bin/aider /usr/local/bin/aider
 
 # aider-gemini, aider-opus and aider-sonnet, aider on Gemini 3.1 Pro or
-# Gemini 4, Claude Opus 5.5 and Claude Sonnet 5.6 through litellm; see
+# Gemini 4, Claude Opus 5.5 and Claude Sonnet 5.5 through litellm; see
 # each script.
 COPY --chmod=0755 aider-gemini aider-opus aider-sonnet /usr/local/bin/
 

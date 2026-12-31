@@ -98,7 +98,8 @@ mcp = MCPServer(
         "It also gets every tool of a server the manifest marks "
         "offer_all_tools: true. "
         "Those may write files or act, as office and minecraft do. "
-        "Runs one task at a time, shared with aider-gemini and aider-opus."),
+        "Runs one task at a time, shared with aider-gemini, aider-opus and "
+        "aider-sonnet."),
 )
 
 
@@ -364,7 +365,7 @@ async def ask_gemini(task: str, groups: list[str]) -> str:
     # Closing stack closes the servers, adding to problems any that fail.
     async with contextlib.AsyncExitStack() as stack:
         # Starting servers uses no Gemini request, so it runs before
-        # the lock and does not hold aider-gemini or aider-opus up.
+        # the lock and does not hold the aider servers up.
         tools, schemas, problems = await _start(stack, manifest, names,
                                                 secrets)
         with await _lock():

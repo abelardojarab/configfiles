@@ -958,7 +958,8 @@ endpoints:
       # omits "role" from streamed tool-call chunks, so LangChain dropped
       # every tool call and agents answered empty. Only models Copilot serves
       # on /chat/completions: it serves GPT models only on /responses. Uses the
-      # Copilot plan's quota, shared with the Copilot CLI and aider-sonnet;
+      # Copilot plan's quota, shared with the Copilot CLI and with opus-5.5
+      # and sonnet-5.5, which fall back to it;
       # titles, one request per new chat, go to the smallest model, Haiku 5.5.
       apiKey: '${LITELLM_MASTER_KEY}'
       baseURL: 'http://litellm-claude-proxy:4000/v1'

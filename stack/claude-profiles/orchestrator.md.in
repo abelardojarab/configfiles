@@ -37,8 +37,8 @@ Pro one task and returns its answer; pass the MCP groups whose tools it may use
 (web-info, live-data, local, documents, repos-ci, ops, mail, minecraft; [] for
 none): their read-only tools, plus all of searxng, brave-search, office (in
 documents) and minecraft (acts in the game). It cannot edit your files. It
-shares a run lock with aider-gemini and aider-opus: never call it alongside
-them.
+shares a run lock with aider-gemini, aider-opus and aider-sonnet: never call it
+alongside them.
 
 $delegation
 

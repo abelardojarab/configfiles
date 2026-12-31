@@ -1,19 +1,16 @@
 #!/bin/sh
-# Aider on Claude Sonnet 5.6, high effort, through litellm's GitHub
-# Copilot route, as the host's ~/.local/bin/aider-sonnet. The aider-sonnet
-# MCP server (stack/aider-mcp/server.py with AIDER_MCP_MODEL=sonnet) runs
-# this. litellm is reached as in aider-opus.
+# Aider on Claude Sonnet 5.5 through litellm's sonnet-5.5 route
+# (Antigravity first, then Copilot), as the host's
+# ~/.local/bin/aider-sonnet. litellm and its key are reached as in
+# aider-opus. The aider-sonnet MCP server (stack/aider-mcp/server.py with
+# AIDER_MCP_MODEL=sonnet) runs this.
 #
-# --reasoning-effort high --no-check-model-accepts-settings: aider sends
-# reasoning_effort only to models it knows accept it, and this one is
-# not in its list. litellm passes it on only while the route has it in
-# allowed_openai_params.
-# --no-show-model-warnings: without it every run stops at an interactive
-# "Open documentation url?" prompt, for the same reason.
+# --no-show-model-warnings: the route is not in aider's known-models
+# list, so without it every run stops at an interactive "Open
+# documentation url?" prompt.
 # --no-detect-urls: keeps a model from making aider fetch every
 # URL-like string it writes into the chat.
 export OPENAI_API_BASE="http://litellm-claude-proxy:4000/v1"
 export OPENAI_API_KEY="${LITELLM_MASTER_KEY:?set in docker-compose.yml}"
-exec aider --model openai/copilot/claude-sonnet-5.6 \
-  --reasoning-effort high --no-check-model-accepts-settings \
+exec aider --model openai/sonnet-5.5 \
   --no-show-model-warnings --no-detect-urls "$@"

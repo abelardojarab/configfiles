@@ -15,18 +15,17 @@ text does.
 AIDER_MCP_MODEL=opus runs the aider-opus wrapper instead, on litellm's
 opus-5.5 route (Antigravity first, then Copilot), and
 names the server aider-opus; gemini, the default, keeps aider-gemini.
-AIDER_MCP_MODEL=sonnet runs aider-sonnet, on Claude Sonnet 5.6
-through litellm's GitHub Copilot route, and names the server
-aider-sonnet. aider-gemini goes through litellm too.
+AIDER_MCP_MODEL=sonnet runs aider-sonnet the same way, on litellm's
+sonnet-5.5 route. aider-gemini goes through litellm too.
 
 The client starts it over stdio, so aider sees the same files the
-client does: `uv run --script server.py`. Gemini and Opus share a lock,
-so one of them runs at a time. They have separate logins while Gemini
-runs on 3.1 Pro; the lock is kept for a return to Gemini 4, which is on
-Opus's Antigravity account, where a rejected request cools both down.
-Sonnet has its own, named after its Copilot account. The lock files sit
-next to this file, which the host, code-server and Hermes all run from
-the same mounted path, so each lock covers all three.
+client does: `uv run --script server.py`. All three models share one
+lock, so one of them runs at a time. Opus and Sonnet are on one
+Antigravity account and fall back to one Copilot account. Gemini has a
+login of its own while it runs on 3.1 Pro; it keeps the lock for a
+return to Gemini 4, which is on that Antigravity account too. The lock
+file sits next to this file, which the host, code-server and Hermes all
+run from the same mounted path, so the lock covers all three.
 
 aider runs without git (it never commits or touches .gitignore) and
 keeps its history files in a temporary directory, not in workdir.
@@ -58,21 +57,20 @@ from mcp.server.mcpserver.exceptions import (  # pylint: disable=import-error
     ToolError)
 
 # Per model: the server's name and wrapper, the model as the server's
-# instructions name it, what to tell the caller after a 429, and the
-# lock file it takes.
+# instructions name it, and what to tell the caller after a 429.
 _MODELS = {
     "gemini": ("aider-gemini", "Gemini 3.1 Pro",
                "Gemini rate-limited the request; the Gemini CLI login may be "
-               "cooling down for 1-2 minutes.", ".aider-mcp.lock"),
+               "cooling down for 1-2 minutes."),
     "opus": ("aider-opus", "Claude Opus through litellm",
              "Opus is rate-limited on Antigravity and on its Copilot "
-             "fallback; the quotas may be used up for hours, so hand the "
-             "task to another coder.", ".aider-mcp.lock"),
-    "sonnet": ("aider-sonnet",
-               "Claude Sonnet 5.6 (high effort) through GitHub Copilot",
-               "GitHub Copilot rate-limited the request; try again later "
-               "or hand the task to another coder.",
-               ".aider-mcp-copilot.lock"),
+             "fallback, the accounts aider-sonnet uses too; the quotas may "
+             "be used up for hours, so hand the task to a coder other than "
+             "aider-sonnet."),
+    "sonnet": ("aider-sonnet", "Claude Sonnet 5.5 through litellm",
+               "Sonnet is rate-limited on Antigravity and on its Copilot "
+               "fallback, the accounts aider-opus uses too; hand the task "
+               "to a coder other than aider-opus."),
 }
 
 
@@ -84,13 +82,13 @@ def _model(name):
     return _MODELS[name]
 
 
-_COMMAND, _MODEL_TEXT, _RATE_LIMITED_HINT, _LOCK_NAME = _model(
+_COMMAND, _MODEL_TEXT, _RATE_LIMITED_HINT = _model(
     os.environ.get("AIDER_MCP_MODEL", "gemini"))
 _TIMEOUT = 900
 # How long aider gets after SIGTERM before the group is killed.
 _GRACE = 5
 _LOCK_WAIT = 300
-_LOCK_FILE = pathlib.Path(__file__).resolve().parent / _LOCK_NAME
+_LOCK_FILE = pathlib.Path(__file__).resolve().parent / ".aider-mcp.lock"
 _MAX_TASK = 20_000
 _MAX_OUTPUT = 40_000
 # --no-git: otherwise --yes-always accepts aider's offer to run git init
@@ -140,7 +138,7 @@ def _read(path):
 
 @contextlib.asynccontextmanager
 async def _lock():
-    """Holds the model's run lock, shared by every client.
+    """Holds the run lock, shared by every model and client.
 
     Raises ToolError when another run holds it for over _LOCK_WAIT
     seconds. The lock is released on leaving the block, however it ends.

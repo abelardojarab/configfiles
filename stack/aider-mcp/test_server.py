@@ -133,13 +133,16 @@ class AiderCodeTest(unittest.IsolatedAsyncioTestCase):
                                     "RateLimitError(.|\n)*cooling"):
             await self.code()
 
-    async def test_the_rate_limit_hint_is_the_model_own(self):
+    async def test_a_rate_limit_hint_rules_out_the_model_on_its_accounts(self):
         self.run_aider(output=_RATE_LIMITED)
-        with mock.patch.object(server, "_RATE_LIMITED_HINT",
-                               server._MODELS["opus"][2]):
-            with self.assertRaisesRegex(ToolError, "Opus is rate-limited"
-                                        "(.|\n)*another coder"):
-                await self.code()
+        for model, other in (("opus", "sonnet"), ("sonnet", "opus")):
+            with (self.subTest(model=model),
+                  mock.patch.object(server, "_RATE_LIMITED_HINT",
+                                    server._MODELS[model][2])):
+                with self.assertRaisesRegex(
+                        ToolError, f"{model.capitalize()} is rate-limited"
+                        f"(.|\n)*coder other than aider-{other}"):
+                    await self.code()
 
     async def test_giving_up_on_another_error_raises_without_the_hint(self):
         self.run_aider(output="litellm.AuthenticationError: bad key\n")
@@ -428,21 +431,19 @@ class ModelTest(unittest.TestCase):
                                      ("gemini", "aider-gemini", "Gemini"),
                                      ("opus", "aider-opus", "Claude Opus"),
                                      ("sonnet", "aider-sonnet",
-                                      "Sonnet 5.6 (high effort) through "
-                                      "GitHub Copilot")):
+                                      "Claude Sonnet 5.5")):
             with self.subTest(model=model):
                 loaded = self.load(model)
                 self.assertEqual((loaded._COMMAND, loaded.mcp.name),
                                  (command, command))
                 self.assertIn(text, loaded.mcp.instructions)
 
-    def test_gemini_and_opus_share_a_lock_and_sonnet_has_its_own(self):
-        # Shared so that Gemini can go back to Gemini 4, on Opus's account.
-        locks = {model: self.load(model)._LOCK_FILE
+    def test_every_model_takes_the_same_lock(self):
+        # Opus and Sonnet share an account, as Gemini 4 would.
+        locks = {self.load(model)._LOCK_FILE
                  for model in ("gemini", "opus", "sonnet")}
-        self.assertEqual(locks["gemini"], locks["opus"])
-        self.assertNotEqual(locks["sonnet"], locks["gemini"])
-        self.assertEqual(locks["sonnet"].parent, locks["gemini"].parent)
+        self.assertEqual(locks, {
+            pathlib.Path(__file__).resolve().parent / ".aider-mcp.lock"})
 
     def test_an_unknown_model_stops_the_server_naming_the_known_ones(self):
         with self.assertRaisesRegex(SystemExit,

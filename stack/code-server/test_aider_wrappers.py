@@ -92,8 +92,7 @@ class AiderWrapperTest(unittest.TestCase):
              "--no-show-model-warnings --no-detect-urls hi",
              f"openai={_LITELLM} key=k ollama="),
             ("aider-sonnet",
-             "aider --model openai/copilot/claude-sonnet-5.6 "
-             "--reasoning-effort high --no-check-model-accepts-settings "
+             "aider --model openai/sonnet-5.5 "
              "--no-show-model-warnings --no-detect-urls hi",
              f"openai={_LITELLM} key=k ollama="),
             ("aider-opus",
