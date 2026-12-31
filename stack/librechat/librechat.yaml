@@ -521,15 +521,15 @@ modelSpecs:
         endpoint: 'Gemini (Code Assist Enterprise)'
         model: 'gemini-4-neon-xhigh'
         maxContextTokens: 1000000
-    - name: 'gemini-4-neon-2-high-mcp'
-      label: 'Gemini 4 Neon 2 High + MCP'
+    - name: 'gemini-4-neon-high-mcp'
+      label: 'Gemini 4 Neon High + MCP'
       group: 'Gemini'
       order: 2
       description: 'Web/info and local MCP servers attached'
       mcpServers: ['fetch', 'search', 'brave-search', 'context7', 'firecrawl', 'stocks', 'weather', 'flights', 'filesystem', 'office', 'drawio', 'jupyter', 'code', 'shell']
       preset:
         endpoint: 'Gemini (Code Assist Enterprise)'
-        model: 'gemini-4-neon-2-high'
+        model: 'gemini-4-neon-high'
         maxContextTokens: 1000000
     - name: 'gemini-4-carbon-high-mcp'
       label: 'Gemini 4 Carbon + MCP'
@@ -539,7 +539,7 @@ modelSpecs:
       mcpServers: ['fetch', 'search', 'brave-search', 'context7', 'firecrawl', 'stocks', 'weather', 'flights', 'filesystem', 'office', 'drawio', 'jupyter', 'code', 'shell']
       preset:
         endpoint: 'Gemini (Code Assist Enterprise)'
-        model: 'gemini-4-carbon-tiered'
+        model: 'gemini-4-carbon-high'
         maxContextTokens: 1000000
     - name: 'gemini-4-hydrogen-mcp'
       label: 'Gemini 4 Hydrogen + MCP'
@@ -922,12 +922,12 @@ endpoints:
       models:
         # fetch: false -- litellm's /v1/models lists all its routes, not
         # only this endpoint's; show only these.
-        # 2026-12-16: added neon-2-high, hydrogen, 3.8-flash and Antigravity's
+        # 2026-12-16: added hydrogen, 3.8-flash and Antigravity's
         # opus-5.5-high (small quota: expect 429 "Individual quota reached").
         default:
           - 'gemini-4-neon-xhigh'
-          - 'gemini-4-carbon-tiered'
-          - 'gemini-4-neon-2-high'
+          - 'gemini-4-carbon-high'
+          - 'gemini-4-neon-high'
           - 'gemini-4-hydrogen'
           - 'gemini-3.8-flash'
           - 'gemini-helium-high'
