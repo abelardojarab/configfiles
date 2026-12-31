@@ -57,6 +57,7 @@ _PLACES = (
      "commit in ai-bots; docker restart ai-bots"),
     ("containers/ai-bots/README.md", "commit in ai-bots"),
     (".gitconfig", ""),
+    ("containers/code-server/config/.gitconfig", ""),
     (".config/opencode/opencode.json", ""),
     (".copilot/providers.json", ""),
     ("containers/code-server/config/.copilot/providers.json", ""),
