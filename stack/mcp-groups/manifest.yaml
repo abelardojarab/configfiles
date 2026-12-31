@@ -2,10 +2,12 @@
 # a server is added here first, then to the clients that `check` names.
 #
 # A role loads whole groups, never single servers. Orchestrators and light
-# wrappers load web-info, local and terminal, and reach other groups through
-# subagents or by naming them to ask-gemini. terminal, and jupyter in local,
+# wrappers load web-info, local, documents and terminal, and reach other groups
+# through subagents or by naming them to ask-gemini. The wrappers load live-data
+# too, as they have no subagent for it. terminal, and jupyter in local,
 # are for their implementers, which use the servers of the agent that starts
-# them: the orchestrators' own tool lists leave both out. Setups
+# them: the orchestrators' own tool lists leave both out. They leave out drawio
+# too, which the documents subagent has. Setups
 # that defer MCP tools load every group, but Hermes's not terminal.
 # code-server's orchestrators do not load terminal either: they and their
 # implementers have tmux in their container. Those implementers still run
@@ -13,10 +15,11 @@
 # LibreChat's orchestrators also have mail, as they are out of subagents.
 
 groups:
-  web-info: [fetch, search, brave-search, context7, firecrawl, stocks,
-             weather, flights]
-  local: [filesystem, office, drawio, jupyter, code, aider-gemini,
-          aider-opus, aider-copilot, ask-gemini]
+  web-info: [fetch, search, brave-search, context7, firecrawl]
+  live-data: [stocks, weather, flights]
+  local: [filesystem, jupyter, code, aider-gemini, aider-opus,
+          aider-copilot, ask-gemini]
+  documents: [office, drawio]
   repos-ci: [github, gitlab, jenkins]
   ops: [grafana, homeassistant, kubernetes, slurm, zabbix, portainer,
         elasticsearch, mlflow, minio]
@@ -72,6 +75,8 @@ servers:
                           stack: "http://firecrawl-api:3002"}
       # The self-hosted firecrawl checks no key; the client wants one set.
       FIRECRAWL_API_KEY: not-needed
+
+  # live-data
   stocks:
     command: npx
     args: [-y, -p, yahoo-finance2, yahoo-finance-mcp, --tools,
@@ -89,14 +94,6 @@ servers:
     command: npx
     args: [-y, "@modelcontextprotocol/server-filesystem",
            /home/abelardojara/workspace]
-  office:
-    url: {host: "http://127.0.0.1:8095/mcp",
-          stack: "http://office-mcp:8000/mcp"}
-    timeout: 300
-    offer_all_tools: true
-  drawio:
-    url: {host: "http://127.0.0.1:18105/mcp",
-          stack: "http://drawio-mcp:3001/mcp"}
   jupyter:
     url: {host: "http://172.17.0.1:18106/mcp",
           stack: "http://host.docker.internal:18106/mcp"}
@@ -136,6 +133,16 @@ servers:
       CLI_PROXY_URL: {host: "http://127.0.0.1:8317/v1",
                       stack: "http://cli-proxy-api:8317/v1"}
     timeout: 1080
+
+  # documents
+  office:
+    url: {host: "http://127.0.0.1:8095/mcp",
+          stack: "http://office-mcp:8000/mcp"}
+    timeout: 300
+    offer_all_tools: true
+  drawio:
+    url: {host: "http://127.0.0.1:18105/mcp",
+          stack: "http://drawio-mcp:3001/mcp"}
 
   # repos-ci
   github:
@@ -281,14 +288,14 @@ clients:
     path: ~/.claude/local-mcp-servers.json
     format: claude
     network: host
-    groups: [web-info, local, terminal]
+    groups: [web-info, live-data, local, documents, terminal]
     secrets: helper
     npm_cache: /home/abelardojara/.cache/mcp-npm
   claude-orchestrators:
     path: ~/.claude/local-mcp-servers-orchestrator.json
     format: claude
     network: host
-    groups: [web-info, local, terminal]
+    groups: [web-info, local, documents, terminal]
     secrets: helper
     npm_cache: /home/abelardojara/.cache/mcp-npm
   codex-host:
@@ -319,8 +326,8 @@ clients:
     network: host
     # Every group but terminal; test_mcp_sync.py checks that none is missing.
     groups: &no-terminal
-      [web-info, local, repos-ci, ops, mail, minecraft, nextcloud, browser,
-       3d-print]
+      [web-info, live-data, local, documents, repos-ci, ops, mail,
+       minecraft, nextcloud, browser, 3d-print]
   claude-hermes:
     path: ~/.hermes/home/.claude.json
     format: claude
@@ -357,12 +364,12 @@ clients:
     path: ~/containers/code-server/config/.claude/local-mcp-servers.json
     format: claude
     network: stack
-    groups: [web-info, local, terminal]
+    groups: [web-info, live-data, local, documents, terminal]
     secrets: inline
   claude-code-server-orchestrators:
     path: "~/containers/code-server/config/.claude/\
       local-mcp-servers-orchestrator.json"
     format: claude
     network: stack
-    groups: [web-info, local]
+    groups: [web-info, local, documents]
     secrets: inline

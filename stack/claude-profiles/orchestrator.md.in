@@ -34,10 +34,11 @@ $workers
 
 For a second opinion, a plan or research, ask-gemini ask_gemini asks Gemini 3.1
 Pro one task and returns its answer; pass the MCP groups whose tools it may use
-(web-info, local, repos-ci, ops, mail, minecraft; [] for none): their read-only
-tools, plus all of searxng, brave-search, office (documents) and minecraft (acts
-in the game). It cannot edit your files. It shares a run lock with aider-gemini
-and aider-opus: never call it alongside them.
+(web-info, live-data, local, documents, repos-ci, ops, mail, minecraft; [] for
+none): their read-only tools, plus all of searxng, brave-search, office (in
+documents) and minecraft (acts in the game). It cannot edit your files. It
+shares a run lock with aider-gemini and aider-opus: never call it alongside
+them.
 
 $delegation
 

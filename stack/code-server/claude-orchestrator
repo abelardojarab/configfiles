@@ -6,7 +6,7 @@
 # hands implementation to its implementer subagent and the aider tools.
 #
 # Requests go to litellm-claude-proxy's Anthropic route on the stack's
-# network. --mcp-config loads the web-info and local groups from
+# network. --mcp-config loads the web-info, local and documents groups from
 # ~/.claude/local-mcp-servers-orchestrator.json (written by
 # stack/mcp-groups/mcp_sync.py). --strict-mcp-config keeps the other
 # servers out; repos-ci, ops, mail, minecraft, nextcloud, browser,

@@ -1000,6 +1000,14 @@ class ManifestTest(unittest.TestCase):
         self.assertFalse({"tmux", "emacs"} & set(servers),
                          "they stay in their own container")
 
+    def test_only_the_orchestrators_leave_live_data_to_a_subagent(self):
+        with open(mcp_sync._MANIFEST, encoding="utf-8") as source:
+            manifest = yaml.safe_load(source)
+        self.assertEqual(
+            {name for name, client in manifest["clients"].items()
+             if "weather" not in mcp_sync._expected_servers(manifest, client)},
+            {"claude-orchestrators", "claude-code-server-orchestrators"})
+
 
 if __name__ == "__main__":
     unittest.main()
