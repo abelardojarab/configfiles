@@ -81,6 +81,16 @@ class PlanTest(unittest.TestCase):
                 self.assertEqual([tool for tool in tools
                                   if tool.endswith("_shell")], expected)
 
+    def test_only_orchestrators_lose_live_data(self):
+        live = [prefix + server for server in ("flights", "stocks", "weather")
+                for prefix in (PIN, ALL, "one_tool_mcp_")]
+        for agent_id, expected in ((ORCHESTRATOR, []), (IMPLEMENTER, live),
+                                   ("x", live)):
+            tools, _ = plan({"id": agent_id, "tools": live}, {})
+            with self.subTest(agent_id=agent_id):
+                self.assertEqual([tool for tool in tools if tool in live],
+                                 expected)
+
     def test_only_orchestrators_get_mail(self):
         for agent_id, expected in ((ORCHESTRATOR, _MAIL), (IMPLEMENTER, []),
                                    ("x", [])):

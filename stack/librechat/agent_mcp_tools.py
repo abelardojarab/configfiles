@@ -22,7 +22,8 @@ agent this script:
    them (orchestrators keep their read-only filesystem tools);
 3. removes the servers in DELEGATED from orchestrators and
    implementers, which hand that work to the Ops Assistant and
-   Repos & CI agents they list as subagents;
+   Repos & CI agents they list as subagents. The orchestrators lose
+   those in LIVE_DATA too, which their Live Data subagent has;
 4. gives the servers in HOST_CODE, which run code on the host, to the
    implementers and takes them from the orchestrators, which plan and
    hand that work over. The orchestrators lose shell too, which runs
@@ -63,6 +64,7 @@ EXPAND = ("drawio", "jupyter", "homeassistant", "brave-search",
 DEFER = ("homeassistant", "jupyter") + OPS + DEV
 DELEGATED = ("homeassistant", "github") + OPS + DEV
 HOST_CODE = ("jupyter", "tmux", "emacs")
+LIVE_DATA = ("flights", "stocks", "weather")
 ORCHESTRATORS = {
     "agent_ew_9LtgbQcQj8DdmrgPdP": "Mistral 5 Orchestrator",
     "agent_dHBQk5IXAyMXvWUj3rtqz": "Gemini Orchestrator",
@@ -138,7 +140,7 @@ def plan(agent, deferred):
     if agent_id in ORCHESTRATORS or agent_id in IMPLEMENTERS:
         dropped = DELEGATED
         if agent_id in ORCHESTRATORS:
-            dropped += HOST_CODE + ("shell",)
+            dropped += HOST_CODE + LIVE_DATA + ("shell",)
         tools = [tool for tool in tools
                  if tool.rsplit("_mcp_", 1)[-1] not in dropped]
         options = {key: value for key, value in options.items()
