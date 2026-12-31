@@ -68,7 +68,7 @@ LIVE_DATA = ("flights", "stocks", "weather")
 ORCHESTRATORS = {
     "agent_ew_9LtgbQcQj8DdmrgPdP": "Mistral 5 Orchestrator",
     "agent_dHBQk5IXAyMXvWUj3rtqz": "Gemini Orchestrator",
-    "agent_87lBCC_B3BQkWQuA-EXdw": "Qwen4 (thunderx2) Orchestrator",
+    "agent_87lBCC_B3BQkWQuA-EXdw": "Qwen4 Orchestrator",
     "agent_Q0BKWovVyN4CW9H20TcV-": "Astra Orchestrator",
     "agent_gLm15OrcH4090wRn3Ys8Ub": "Glimmer Orchestrator",
     "agent_Ayd-2Top8x32Og9MwLxY9": "Orchestrator Sonnet",

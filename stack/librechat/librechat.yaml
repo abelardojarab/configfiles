@@ -687,16 +687,6 @@ modelSpecs:
         endpoint: 'llama.cpp (Muse Glimmer 1.5)'
         model: 'muse-glimmer-1.5'
         maxContextTokens: 262144
-    - name: 'muse-glimmer-1-5-ubuntu06-mcp'
-      label: 'Muse Glimmer 1.5 (ubuntu06) + MCP'
-      group: 'Local'
-      order: 11
-      description: 'Web/info and local MCP servers attached'
-      mcpServers: ['fetch', 'search', 'brave-search', 'context7', 'firecrawl', 'stocks', 'weather', 'flights', 'filesystem', 'office', 'drawio', 'jupyter', 'code', 'shell']
-      preset:
-        endpoint: 'llama.cpp (Muse Glimmer 1.5, ubuntu06)'
-        model: 'muse-glimmer-1.5'
-        maxContextTokens: 262144
     - name: 'mistral-5-nano-mcp'
       label: 'Mistral 5 Nano + MCP'
       group: 'Local'
@@ -707,15 +697,15 @@ modelSpecs:
         endpoint: 'Ollama (Mistral 5 Nano)'
         model: 'mistral-5-nano:95b'
         maxContextTokens: 262144
-    - name: 'qwen4-35b-a3b-thunderx2-mcp'
-      label: 'Qwen4 35B-A3B (thunderx2) + MCP'
+    - name: 'qwen4-35b-a3b-mcp'
+      label: 'Qwen4 35B-A3B + MCP'
       group: 'Local'
       order: 13
       description: 'Web/info and local MCP servers attached'
       mcpServers: ['fetch', 'search', 'brave-search', 'context7', 'firecrawl', 'stocks', 'weather', 'flights', 'filesystem', 'office', 'drawio', 'jupyter', 'code', 'shell']
       preset:
-        endpoint: 'Ollama (Qwen4 35B-A3B, thunderx2)'
-        model: 'qwen4:35b-a3b'
+        endpoint: 'litellm (Qwen4 35B-A3B)'
+        model: 'qwen4-35b-a3b'
         maxContextTokens: 262144
     # GitHub Copilot presets, added 2026-12-17. maxContextTokens is each
     # model's max_prompt_tokens in api.githubcopilot.com/models.
@@ -866,29 +856,19 @@ endpoints:
       modelDisplayLabel: 'Qwen3.8-27B (local vLLM, coding)'
 
     - name: 'llama.cpp (Muse Glimmer 1.5)'
-      # The stack's glimmer service on the RTX 4090, added 2026-12-21. It
-      # unloads after 10 idle minutes; the next message waits about 5
-      # seconds. Direct, not through litellm, so an error shows up instead
-      # of an answer from litellm's Qwen fallback.
-      apiKey: 'none'
-      baseURL: 'http://glimmer:8080/v1'
+      # Through litellm since 2026-12-31, which shares the chats between the
+      # RTX 4090 and ubuntu06's RTX 3090 and keeps each chat on its card. If
+      # both fail, its fallback Qwen3.8 27B answers. The name still says
+      # llama.cpp because saved agents refer to it. The model unloads after
+      # 10 idle minutes; the next message waits about 5 seconds.
+      apiKey: '${LITELLM_MASTER_KEY}'
+      baseURL: 'http://litellm-claude-proxy:4000/v1'
       models:
         default: ['muse-glimmer-1.5']
         fetch: false
       titleConvo: true
       titleModel: 'muse-glimmer-1.5'
-      modelDisplayLabel: 'Muse Glimmer 1.5 (local, RTX 4090)'
-
-    - name: 'llama.cpp (Muse Glimmer 1.5, ubuntu06)'
-      # The same model on ubuntu06's RTX 3090, added 2026-12-24.
-      apiKey: 'none'
-      baseURL: 'http://192.168.3.6:18090/v1'
-      models:
-        default: ['muse-glimmer-1.5']
-        fetch: false
-      titleConvo: true
-      titleModel: 'muse-glimmer-1.5'
-      modelDisplayLabel: 'Muse Glimmer 1.5 (ubuntu06, RTX 3090)'
+      modelDisplayLabel: 'Muse Glimmer 1.5 (local)'
 
     - name: 'Ollama (Mistral 5 Nano)'
       # ubuntu03's vLLM since 2026-12-26. The name still says Ollama because
@@ -909,26 +889,18 @@ endpoints:
       addParams:
         max_tokens: 32768
 
-    - name: 'Ollama (Qwen4 35B-A3B, thunderx2)'
-      # 2026-12-20: thunderx2 now serves qwen4:35b-a3b (Qwen4 35B-A3B MoE,
-      # Q4_K_M, server context 262144); until then it was a GGUF quant of
-      # Qwen3.8-27B. Notes below about the context drop-in still hold.
-      # thunderx2's Ollama (formerly a GGUF quant of the same Qwen3.8-27B family as the
-      # local vLLM entry above, 262144 native context -- OLLAMA_CONTEXT_LENGTH
-      # drop-in confirmed clean/uncapped 2026-08-23, a prior duplicate-key
-      # version of that drop-in had wrongly left it capped at 65536). Pinned
-      # to thunderx2's two L4 GPUs via CUDA_VISIBLE_DEVICES=0,1 in its systemd
-      # drop-in, excluding the RTX A3000 driving the desktop there.
-      # Reached at its Tailscale address, as litellm does: its LAN address
-      # 192.168.3.4 stopped answering (seen 2026-11-18).
-      apiKey: 'not-needed'
-      baseURL: 'http://100.93.48.70:11434/v1'
+    - name: 'litellm (Qwen4 35B-A3B)'
+      # Through litellm since 2026-12-31, which shares the chats between
+      # ubuntu07 and thunderx2, both with a context of 262144, and keeps
+      # each chat on its server. If both fail, Qwen3.8 27B answers.
+      apiKey: '${LITELLM_MASTER_KEY}'
+      baseURL: 'http://litellm-claude-proxy:4000/v1'
       models:
-        default: ['qwen4:35b-a3b']
-        fetch: true
+        default: ['qwen4-35b-a3b']
+        fetch: false
       titleConvo: true
-      titleModel: 'qwen4:35b-a3b'
-      modelDisplayLabel: 'Qwen4 35B-A3B (thunderx2, general)'
+      titleModel: 'qwen4-35b-a3b'
+      modelDisplayLabel: 'Qwen4 35B-A3B (local, general)'
 
     - name: 'Gemini (Code Assist Enterprise)'
       # Fronted by cli-proxy-api (https://github.com/router-for-me/CLIProxyAPI),
