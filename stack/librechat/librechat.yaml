@@ -605,15 +605,27 @@ modelSpecs:
         endpoint: 'Gemini (Code Assist Enterprise)'
         model: 'gemini-3.1-pro-preview'
         maxContextTokens: 1000000
-    - name: 'opus-5-5-high-mcp'
-      label: 'Opus 5.5 High (Antigravity) + MCP'
+    - name: 'opus-mcp'
+      label: 'Claude Opus (5.5, backup 5.6) + MCP'
       group: 'Gemini'
       order: 6
       description: 'Web/info and local MCP servers attached'
       mcpServers: ['fetch', 'search', 'brave-search', 'context7', 'firecrawl', 'stocks', 'weather', 'flights', 'filesystem', 'office', 'drawio', 'jupyter', 'code', 'shell']
       preset:
         endpoint: 'Gemini (Code Assist Enterprise)'
-        model: 'opus-5.5-high'
+        model: 'opus'
+        maxContextTokens: 200000
+    - name: 'sonnet-mcp'
+      label: 'Claude Sonnet (5.5, backup 5.6) + MCP'
+      group: 'Gemini'
+      order: 6
+      description: 'Web/info and local MCP servers attached'
+      mcpServers: ['fetch', 'search', 'brave-search', 'context7', 'firecrawl',
+                   'stocks', 'weather', 'flights', 'filesystem', 'office',
+                   'drawio', 'jupyter', 'code', 'shell']
+      preset:
+        endpoint: 'Gemini (Code Assist Enterprise)'
+        model: 'sonnet'
         maxContextTokens: 200000
     - name: 'gpt-6-2-astra-mcp'
       label: 'GPT-6.2 Astra + MCP'
@@ -917,13 +929,13 @@ endpoints:
       apiKey: '${LITELLM_MASTER_KEY}'
       # Through litellm since 2026-12-30, for its fallbacks: Gemini 3.1 Pro
       # for the other Gemini models, then Qwen, when the first choice fails.
-      # Opus has no fallback.
+      # opus and sonnet (5.5 on Antigravity) fall back to 5.6 on Copilot.
       baseURL: 'http://litellm-claude-proxy:4000/v1'
       models:
         # fetch: false -- litellm's /v1/models lists all its routes, not
         # only this endpoint's; show only these.
         # 2026-12-16: added hydrogen, 3.8-flash and Antigravity's
-        # opus-5.5-high (small quota: expect 429 "Individual quota reached").
+        # Opus (small quota: 429 "Individual quota reached"), now opus.
         default:
           - 'gemini-4-neon-xhigh'
           - 'gemini-4-carbon-high'
@@ -933,7 +945,8 @@ endpoints:
           - 'gemini-helium-high'
           - 'gemini-3.1-flash-lite'
           - 'gemini-3.1-pro-preview'
-          - 'opus-5.5-high'
+          - 'opus'
+          - 'sonnet'
         fetch: false
       titleConvo: true
       titleModel: 'gemini-4-neon-xhigh'
