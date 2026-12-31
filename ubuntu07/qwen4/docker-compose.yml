@@ -1,0 +1,71 @@
+# Qwen4 35B-A3B on ubuntu07's Tesla V100 and TITAN V together, with
+# llama.cpp and the model's largest useful context, 262144. It takes nearly
+# all of both cards: nothing else can use them meanwhile. It frees them after
+# 10 idle minutes and loads again on the next request.
+#
+# Install, on ubuntu07:
+#   1. Put the two files of UD-IQ4_XS/ from
+#      https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF (32 GB) in
+#      ~/containers/qwen4/models/.
+#   2. nvidia-uvm.service must be enabled: see
+#      ubuntu07/minecraft-live/docker-compose.yml.
+#   3. Copy this file to ~/containers/qwen4/ and run docker compose up -d.
+#      The first start takes about 2 minutes, see CUDA_CACHE_PATH.
+#
+# The port is open to the home network without a password, like
+# ubuntu06/glimmer/docker-compose.yml's. litellm on the Super-Server offers
+# this server and thunderx2's as one model, qwen4-35b-a3b.
+services:
+  qwen4:
+    # The same digest as glimmer's in stack/docker-compose.yml. Stay on
+    # CUDA 12: CUDA 13 does not support these cards.
+    image: ghcr.io/ggml-org/llama.cpp@sha256:dea7995daf6923cc6d2379ad9b00486c18115fcc1a7814168b193c5a5261c3b1
+    container_name: qwen4
+    restart: unless-stopped
+    runtime: nvidia
+    ports:
+      - "0.0.0.0:18090:8080"
+    environment:
+      # --tensor-split below counts on this order: the V100, then the TITAN V.
+      - NVIDIA_VISIBLE_DEVICES=all
+      - CUDA_DEVICE_ORDER=PCI_BUS_ID
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      # The driver compiles llama.cpp's kernels for these cards, which takes
+      # minutes. Kept here, they are compiled once; an update of the image or
+      # the driver compiles them again. The limit is 4 GiB.
+      - CUDA_CACHE_PATH=/cuda-cache
+      - CUDA_CACHE_MAXSIZE=4294967296
+    devices:
+      - /dev/nvidia-uvm
+    volumes:
+      - ./models:/models:ro
+      - ./cuda-cache:/cuda-cache
+    entrypoint: ["/app/llama-server"]
+    # The split and the batch of 256 are what makes the context fit, with
+    # 750 to 800 MiB free on each card: 15,11 and 17,9 ran out of memory, as
+    # did 16,10 with the default batch of 512. UD-Q4_K_XL, 4.6 GB larger, fits
+    # with a context of 65536 only. MTP is the model's own draft head.
+    # Sampling is Qwen's recommendation for thinking. One slot: a second
+    # request waits.
+    command: >
+      --model /models/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
+      --alias qwen4-35b-a3b
+      --spec-type draft-mtp
+      --spec-draft-n-max 2
+      --host 0.0.0.0
+      --port 8080
+      --n-gpu-layers 999
+      --fit off
+      --tensor-split 16,10
+      --ubatch-size 256
+      --flash-attn on
+      --ctx-size 262144
+      --cache-type-k q8_0
+      --cache-type-v q8_0
+      --parallel 1
+      --jinja
+      --temp 1.0
+      --top-p 0.95
+      --top-k 20
+      --min-p 0
+      --sleep-idle-seconds 600
