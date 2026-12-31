@@ -237,12 +237,12 @@ class ProgramsTest(unittest.TestCase):
 
     def test_send_still_feeds_the_other_host_when_one_is_down(self):
         with mock.patch("subprocess.run") as run, \
+                mock.patch.object(push, "_TARGETS", ("one:", "two:")), \
                 mock.patch("builtins.print") as print_mock:
             failed = push.subprocess.CalledProcessError(1, "rsync")
-            run.side_effect = [failed] + [None] * (len(push._TARGETS) - 1)
-            self.assertEqual(push.send([pathlib.Path("/a")]),
-                             len(push._TARGETS) - 1)
-        self.assertEqual(run.call_count, len(push._TARGETS))
+            run.side_effect = [failed, None]
+            self.assertEqual(push.send([pathlib.Path("/a")]), 1)
+        self.assertEqual(run.call_count, 2)
         self.assertIn("took nothing", print_mock.call_args[0][0])
 
     def test_send_raises_when_no_host_took_the_files(self):

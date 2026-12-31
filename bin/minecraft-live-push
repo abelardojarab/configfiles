@@ -1,11 +1,10 @@
 #!/usr/bin/python3
-"""Feeds the Minecraft film on ubuntu05 and ubuntu07.
+"""Feeds the Minecraft film on ubuntu05.
 
 Run twice a minute by minecraft-live-push.timer. It has ServerReplay record
 the player to follow outside the city, which is recorded all the time, and
-moves the finished recordings to both: ubuntu05's in 2K
-(ubuntu05/minecraft-live/), ubuntu07's in 1080p
-(ubuntu07/minecraft-live/). It also sends the places worth a tour.
+moves the finished recordings to ubuntu05 (ubuntu05/minecraft-live/). It also
+sends the places worth a tour.
 """
 import json
 import pathlib
@@ -19,8 +18,7 @@ _RECORDINGS = _HOME / "containers/minecraft-java/recordings"
 _BOTS = _HOME / "containers/ai-bots"
 _AREA = (_HOME / "workspace/configfiles/stack/minecraft-live"
         / "server-replay.json")
-_TARGETS = ("ubuntu05:containers/minecraft-live/replays/",
-            "ubuntu07:containers/minecraft-live/replays/")
+_TARGETS = ("ubuntu05:containers/minecraft-live/replays/",)
 # the player of the Minecraft MCP, no person either
 _MCP_BOT = "BotBuilder"
 _OVERWORLD = "minecraft:overworld"

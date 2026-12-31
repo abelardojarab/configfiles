@@ -1,5 +1,5 @@
 [Unit]
-Description=Move finished Minecraft recordings to ubuntu07 twice a minute
+Description=Move finished Minecraft recordings to ubuntu05 twice a minute
 
 [Timer]
 OnActiveSec=10s

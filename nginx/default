@@ -170,13 +170,8 @@ upstream bluemap {
     server 127.0.0.1:8100;
 }
 
-# mediamtx on ubuntu07 (ubuntu07/minecraft-live/), by its Tailscale address:
+# mediamtx on ubuntu05 (ubuntu05/minecraft-live/), by its Tailscale address:
 # nginx does not start when a host name cannot be looked up.
-upstream minecraft-live {
-    server 100.82.253.45:8898;
-}
-
-# The same on ubuntu05 (ubuntu05/minecraft-live/), in 2K.
 upstream minecraft-live-2k {
     server 100.119.2.56:8898;
 }
@@ -838,22 +833,17 @@ server {
         proxy_pass http://bluemap/;
     }
 
-    # The Minecraft city as a film, some minutes late: a web page with the
-    # HLS form of the RTMP stream. Behind Authentik like BlueMap: it shows
-    # where players are.
+    # The film's old address, ubuntu07's. 302, as it may get a host again.
     location = /minecraft-live {
-        return 301 $scheme://$host/minecraft-live/;
+        return 302 $scheme://$host/minecraft-live-2k/;
     }
     location /minecraft-live/ {
-        auth_request     /outpost.goauthentik.io/auth/nginx;
-        error_page 401 = @goauthentik_proxy_signin;
-
-        proxy_pass http://minecraft-live/live/;
-        # mediamtx's cookie check sends the browser on to /live/...
-        proxy_redirect /live/ /minecraft-live/;
+        return 302 $scheme://$host/minecraft-live-2k/;
     }
 
-    # The same film in 2K, from ubuntu05.
+    # The Minecraft city as a film, some minutes late: a web page with the
+    # HLS form of ubuntu05's RTMP stream. Behind Authentik like BlueMap: it
+    # shows where players are.
     location = /minecraft-live-2k {
         return 301 $scheme://$host/minecraft-live-2k/;
     }
@@ -862,6 +852,7 @@ server {
         error_page 401 = @goauthentik_proxy_signin;
 
         proxy_pass http://minecraft-live-2k/live/;
+        # mediamtx's cookie check sends the browser on to /live/...
         proxy_redirect /live/ /minecraft-live-2k/;
     }
 

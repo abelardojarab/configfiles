@@ -1,13 +1,16 @@
 # The Minecraft city as a film: a delayed stream with shaders, drawn on
-# ubuntu07's Tesla V100 in 1080p, at the same time as ubuntu05/minecraft-live/
-# draws it in 2K: bin/minecraft-live-push on the Super-Server feeds every
-# recording to both hosts.
+# ubuntu07's Tesla V100 in 1080p.
+#
+# Not running since 2026-12-31: the V100 is wanted for a language model, and
+# ubuntu05/minecraft-live/ draws the film, with this folder's renderer. To
+# run this one again, on a host of its own, install it as below, add the host
+# to _TARGETS in bin/minecraft-live-push and point /minecraft-live/ in
+# nginx/default at it.
 #
 # How it gets there:
 #   1. ServerReplay on the Super-Server's Minecraft server records the city
 #      in pieces of two minutes (stack/minecraft-live/).
-#   2. A timer there moves each finished piece to the replays/ of both
-#      minecraft-live folders.
+#   2. A timer there moves each finished piece to the film's replays/.
 #   3. renderer opens it in Flashback, picks a player and a camera move for
 #      each shot, and films it with Iris and Complementary Reimagined.
 #   4. streamer plays the shots in a row to mediamtx, over RTMP.
@@ -43,7 +46,7 @@ services:
     init: true
     runtime: nvidia
     environment:
-      # GPU 0 is the V100; GPU 1, the TITAN V, stays free.
+      # GPU 0 is the V100, GPU 1 the TITAN V.
       - NVIDIA_VISIBLE_DEVICES=0
       - NVIDIA_DRIVER_CAPABILITIES=all
       - WIDTH=1920
