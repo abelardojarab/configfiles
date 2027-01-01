@@ -59,7 +59,7 @@ class RenderTest(unittest.TestCase):
             text = profiles[f"orchestrator-{name}.md"]
             with self.subTest(planner=name):
                 self.assertIn("deepseek-implementer", _agents(text))
-                self.assertIn("deepseek-implementer (DeepSeek V4 Pro on "
+                self.assertIn("deepseek-implementer (DeepSeek V4.1 Flash on "
                               "DeepInfra) costs money per token", text)
 
     def test_every_planner_may_call_the_shared_helper_subagents(self):

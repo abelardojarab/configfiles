@@ -59,7 +59,7 @@ class AiderWrapperTest(unittest.TestCase):
     def test_each_wrapper_runs_its_models_on_their_endpoints(self):
         cases = (
             ("aider-deepseek",
-             "aider --model openai/deepseek-v4-pro "
+             "aider --model openai/deepseek-v4.1-flash "
              "--no-show-model-warnings --no-detect-urls hi",
              f"openai={_LITELLM} key=k ollama="),
             ("aider-glimmer",

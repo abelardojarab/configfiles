@@ -27,8 +27,8 @@
 # names and would assume 200k. Qwen uses its primary worker's smaller
 # window because the worker inherits this setting.
 # Astra's 272000 reaches its local workers too, past their 262144 windows,
-# when it delegates to them. DeepSeek V4 Pro could take 1048576; 262144 is
-# its local workers' window and keeps its paid requests smaller.
+# when it delegates to them. DeepSeek V4.1 Flash could take 1048576;
+# 262144 is its local workers' window and keeps its paid requests smaller.
 #
 # CLAUDE_ORCHESTRATOR_TIMEOUT (-p/--print only; a timeout(1) duration
 # such as 600, 600s or 10m; default 600 seconds) cuts off a

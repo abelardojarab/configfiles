@@ -522,7 +522,7 @@ RUN python3 -m venv /opt/aider \
 COPY --chmod=0755 aider-gemini aider-opus aider-sonnet /usr/local/bin/
 
 # aider-deepseek, aider-glimmer, aider-mistral5 and aider-qwen, aider on
-# DeepSeek V4 Pro (DeepInfra, paid per token), Muse Glimmer 1.5,
+# DeepSeek V4.1 Flash (DeepInfra, paid per token), Muse Glimmer 1.5,
 # Mistral 5 Nano and Qwen4 35B-A3B through litellm, as on the host; see
 # each script.
 COPY --chmod=0755 aider-deepseek aider-glimmer aider-mistral5 \
