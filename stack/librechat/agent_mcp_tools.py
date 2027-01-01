@@ -73,6 +73,7 @@ ORCHESTRATORS = {
     "agent_gLm15OrcH4090wRn3Ys8Ub": "Glimmer Orchestrator",
     "agent_Ayd-2Top8x32Og9MwLxY9": "Orchestrator Sonnet",
     "agent_aybgrnPzGy2o_wwzvNhSb": "Opus Orchestrator",
+    "agent_dEePsEeKOrcHwRn3Ys8Ub": "DeepSeek Orchestrator",
 }
 IMPLEMENTERS = {
     "agent_0xxxow83sEf38S-oaweGj": "Gemini Implementer",
@@ -81,6 +82,7 @@ IMPLEMENTERS = {
     "agent_gLm15ImpL4090xKq7Zt2Va": "Glimmer Implementer",
     "agent_h0mKZczNQzMXYUKRY-hSs": "Sonnet Implementer",
     "agent_mIstRaL5ImpLxKq7Zt2Va": "Mistral 5 Implementer",
+    "agent_dEePsEeKImpLxKq7Zt2Va": "DeepSeek Implementer",
 }
 BACKUP_DIR = os.path.expanduser("~/containers/librechat/backups")
 GATEWAY = "http://172.17.0.1"  # host ports bound to the docker bridge
