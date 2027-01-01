@@ -62,6 +62,16 @@ class RenderTest(unittest.TestCase):
                 self.assertIn("deepseek-implementer (DeepSeek V4.1 Flash on "
                               "DeepInfra) costs money per token", text)
 
+    def test_deepseek_tries_the_local_implementers_first(self):
+        text = render.render_profiles("host")["orchestrator-deepseek.md"]
+        order = text[text.index("Delegate implementation in this order"):]
+        found = re.findall(r"(?:qwen4|mistral5|glimmer)-implementer"
+                           r"|aider-(?:gemini|sonnet)", order)
+        self.assertEqual(
+            list(dict.fromkeys(found)),
+            ["qwen4-implementer", "mistral5-implementer",
+             "glimmer-implementer", "aider-gemini", "aider-sonnet"])
+
     def test_every_planner_may_call_the_shared_helper_subagents(self):
         for name, text in render.render_profiles("host").items():
             with self.subTest(planner=name):
