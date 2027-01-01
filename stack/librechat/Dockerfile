@@ -22,8 +22,8 @@ RUN apk add --no-cache bash git curl jq make ripgrep tmux
 COPY --chmod=0755 host-tmux /usr/local/bin/
 # Patch updateMCPServerTools to return tools instead of null when cache fencing fails for MCP servers
 RUN sed -i '/async function updateMCPServerTools/,/async function mergeAppTools/ s/return null;/return serverTools;/g' /app/node_modules/@librechat/api/dist/index.cjs
-# Allow 12 subagents per agent instead of 10: the orchestrators need more
+# Allow 13 subagents per agent instead of 10: the orchestrators need more
 # than 10 helpers.
 COPY raise_subagent_cap.js /tmp/
-RUN node /tmp/raise_subagent_cap.js 12 && rm /tmp/raise_subagent_cap.js
+RUN node /tmp/raise_subagent_cap.js 13 && rm /tmp/raise_subagent_cap.js
 USER 501

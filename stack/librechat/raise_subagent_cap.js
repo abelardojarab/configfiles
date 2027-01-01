@@ -1,5 +1,5 @@
 // Raises LibreChat's limit of 10 subagents per agent. Run at image build:
-//   node raise_subagent_cap.js 12 [APP_ROOT]
+//   node raise_subagent_cap.js CAP [APP_ROOT]
 // The limit is a constant in data-provider (the API's check) and inlined in
 // the browser bundle (the Agent Builder). The build stops if any of the
 // expected code is missing or appears a different number of times. A new use
