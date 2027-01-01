@@ -80,6 +80,7 @@ IMPLEMENTERS = {
     "agent_RPZbDo8gnN_1uOfsK4SxD": "Qwen4 Implementer",
     "agent_gLm15ImpL4090xKq7Zt2Va": "Glimmer Implementer",
     "agent_h0mKZczNQzMXYUKRY-hSs": "Sonnet Implementer",
+    "agent_mIstRaL5ImpLxKq7Zt2Va": "Mistral 5 Implementer",
 }
 BACKUP_DIR = os.path.expanduser("~/containers/librechat/backups")
 GATEWAY = "http://172.17.0.1"  # host ports bound to the docker bridge
