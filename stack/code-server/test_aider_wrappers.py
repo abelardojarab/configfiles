@@ -17,8 +17,6 @@ _STUB = """#!/bin/sh
   echo "openai=$OPENAI_API_BASE key=$OPENAI_API_KEY ollama=$OLLAMA_API_BASE"
 } >> "$LOG"
 """
-_ARCHITECT = ("aider --architect --yes-always --no-show-model-warnings "
-              "--no-detect-urls")
 _LITELLM = "http://litellm-claude-proxy:4000/v1"
 _HERMES = _HERE.parent / "hermes"
 
@@ -36,15 +34,12 @@ class AiderWrapperTest(unittest.TestCase):
     def run_as(self, name, *args, folder=_HERE, **env):
         """Runs folder's script as name; returns (exit code, the stub's log).
 
-        An aider-orchestrator* name runs aider-orchestrator through a
-        symlink of that name. env None values unset the variable.
+        env None values unset the variable.
         """
-        script = ("aider-orchestrator"
-                  if name.startswith("aider-orchestrator") else name)
         link = self.bin / name
         if link.is_symlink():  # perhaps another folder's script
             link.unlink()
-        link.symlink_to(folder / script)
+        link.symlink_to(folder / name)
         environ = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin",
                        LOG=str(self.log), LITELLM_MASTER_KEY="k")
         for key in ("OPENAI_API_BASE", "OPENAI_API_KEY", "OLLAMA_API_BASE"):
@@ -62,21 +57,7 @@ class AiderWrapperTest(unittest.TestCase):
         return code, log
 
     def test_each_wrapper_runs_its_models_on_their_endpoints(self):
-        editor = "--editor-model openai/qwen3.8-27b"
         cases = (
-            ("aider-orchestrator-astra",
-             f"{_ARCHITECT} --model openai/gpt-6.2-astra "
-             "--editor-model openai/gemini-4-neon-xhigh hi",
-             f"openai={_LITELLM} key=k ollama="),
-            ("aider-orchestrator-glimmer",
-             f"{_ARCHITECT} --model openai/muse-glimmer-1.5 {editor} hi",
-             f"openai={_LITELLM} key=k ollama="),
-            ("aider-orchestrator-mistral5",
-             f"{_ARCHITECT} --model openai/mistral-5-nano {editor} hi",
-             f"openai={_LITELLM} key=k ollama="),
-            ("aider-orchestrator-qwen",
-             f"{_ARCHITECT} --model openai/qwen4-35b-a3b {editor} hi",
-             f"openai={_LITELLM} key=k ollama="),
             ("aider-deepseek",
              "aider --model openai/deepseek-v4-pro "
              "--no-show-model-warnings --no-detect-urls hi",
@@ -134,20 +115,13 @@ class AiderWrapperTest(unittest.TestCase):
                 self.assertEqual(log, "")
 
     def test_the_litellm_wrappers_need_the_master_key(self):
-        names = ("aider-orchestrator-astra", "aider-orchestrator-glimmer",
-                 "aider-orchestrator-mistral5", "aider-deepseek",
-                 "aider-glimmer", "aider-mistral5", "aider-gemini",
-                 "aider-opus", "aider-sonnet", "aider-qwen",
-                 "aider-orchestrator-qwen")
+        names = ("aider-deepseek", "aider-glimmer", "aider-mistral5",
+                 "aider-gemini", "aider-opus", "aider-sonnet", "aider-qwen")
         for name, key in itertools.product(names, (None, "")):
             with self.subTest(name=name, key=key):
                 code, log = self.run_as(name, LITELLM_MASTER_KEY=key)
                 self.assertNotEqual(code, 0)
                 self.assertEqual(log, "")
-
-    def test_another_orchestrator_name_exits_2_without_running_aider(self):
-        code, log = self.run_as("aider-orchestrator")
-        self.assertEqual((code, log), (2, ""))
 
 
 if __name__ == "__main__":
