@@ -1,9 +1,10 @@
 #!/bin/sh
 # Claude Code as one of the orchestrator agents, as the host's
 # claude-orchestrator-* launchers run it. Installed as
-# claude-orchestrator-astra, -glimmer, -mistral5, -qwen and -sonnet; the
-# name picks the agent, ~/.claude/agents/orchestrator-<name>.md, which plans and
-# hands implementation to its implementer subagent and the aider tools.
+# claude-orchestrator-astra, -deepseek, -glimmer, -mistral5, -qwen and
+# -sonnet; the name picks the agent,
+# ~/.claude/agents/orchestrator-<name>.md, which plans and hands
+# implementation to its implementer subagent and the aider tools.
 #
 # Requests go to litellm-claude-proxy's Anthropic route on the stack's
 # network. --mcp-config loads the web-info, local and documents groups from
@@ -26,7 +27,8 @@
 # names and would assume 200k. Qwen uses its primary worker's smaller
 # window because the worker inherits this setting.
 # Astra's 272000 reaches its local workers too, past their 262144 windows,
-# when it delegates to them.
+# when it delegates to them. DeepSeek V4 Pro could take 1048576; 262144 is
+# its local workers' window and keeps its paid requests smaller.
 #
 # CLAUDE_ORCHESTRATOR_TIMEOUT (-p/--print only; a timeout(1) duration
 # such as 600, 600s or 10m; default 600 seconds) cuts off a
@@ -37,13 +39,14 @@ name="${0##*/}"
 agent="${name#claude-}"
 case "$agent" in
   orchestrator-astra) tokens=272000 ;;  # gpt-6.2-astra's default window
+  orchestrator-deepseek) tokens=262144 ;;  # its local workers' window
   orchestrator-glimmer) tokens=262144 ;;  # llama.cpp --ctx-size
   orchestrator-mistral5) tokens=262144 ;;  # vLLM --max-model-len
   orchestrator-qwen) tokens=131072 ;;  # qwen3.8-27b implementer max_model_len
   orchestrator-sonnet) tokens=200000 ;;  # Copilot's claude-sonnet-5.5
   *)
-    echo "$name: run it as claude-orchestrator-astra, -glimmer," \
-      "-mistral5, -qwen or -sonnet" >&2
+    echo "$name: run it as claude-orchestrator-astra, -deepseek," \
+      "-glimmer, -mistral5, -qwen or -sonnet" >&2
     exit 2 ;;
 esac
 export CLAUDE_CODE_MAX_CONTEXT_TOKENS="$tokens"
