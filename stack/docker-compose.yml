@@ -1639,6 +1639,9 @@ services:
       # GitHub token from `copilot login`, for the copilot/* routes. Never
       # empty: litellm would send OPENAI_API_KEY to Copilot instead.
       - COPILOT_GITHUB_TOKEN=${COPILOT_GITHUB_TOKEN:-unset}
+      # DeepInfra, paid per token, for the deepseek-v4-pro route. Never empty,
+      # as above.
+      - DEEPINFRA_API_KEY=${DEEPINFRA_API_KEY:-unset}
       # ChatGPT sign-in for the gpt-* and codex-* routes when the client sends
       # no ChatGPT token of its own (LibreChat does not; Codex does). litellm
       # refreshes its auth.json (access_token, refresh_token, id_token,
