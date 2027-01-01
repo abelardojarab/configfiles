@@ -11,7 +11,8 @@ import unittest
 
 import render
 
-_NO_SELF = {"glimmer": {"glimmer-implementer"},
+_NO_SELF = {"deepseek": {"deepseek-implementer"},
+            "glimmer": {"glimmer-implementer"},
             "mistral5": {"mistral5-implementer"},
             "qwen": {"qwen4-implementer"}}
 
@@ -31,13 +32,14 @@ class RenderTest(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.out = pathlib.Path(scratch.name) / "agents"
 
-    def test_renders_the_five_planners_only(self):
+    def test_renders_the_six_planners_only(self):
         self.assertEqual(
             sorted(render.render_profiles("host")),
             [f"orchestrator-{name}.md" for name in
-             ("astra", "glimmer", "mistral5", "qwen", "sonnet")])
+             ("astra", "deepseek", "glimmer", "mistral5", "qwen",
+              "sonnet")])
 
-    def test_a_local_planner_never_lists_its_own_model_as_a_worker(self):
+    def test_a_planner_never_lists_its_own_model_as_a_worker(self):
         profiles = render.render_profiles("host")
         for name, own in _NO_SELF.items():
             text = profiles[f"orchestrator-{name}.md"]
@@ -46,10 +48,19 @@ class RenderTest(unittest.TestCase):
 
     def test_the_other_planners_can_use_mistral5(self):
         profiles = render.render_profiles("host")
-        for name in ("astra", "glimmer", "qwen", "sonnet"):
+        for name in ("astra", "deepseek", "glimmer", "qwen", "sonnet"):
             text = profiles[f"orchestrator-{name}.md"]
             with self.subTest(planner=name):
                 self.assertIn("mistral5-implementer", _agents(text))
+
+    def test_the_other_planners_know_deepseek_is_paid(self):
+        profiles = render.render_profiles("host")
+        for name in ("astra", "glimmer", "mistral5", "qwen", "sonnet"):
+            text = profiles[f"orchestrator-{name}.md"]
+            with self.subTest(planner=name):
+                self.assertIn("deepseek-implementer", _agents(text))
+                self.assertIn("deepseek-implementer (DeepSeek V4 Pro on "
+                              "DeepInfra) costs money per token", text)
 
     def test_every_planner_may_call_the_shared_helper_subagents(self):
         for name, text in render.render_profiles("host").items():

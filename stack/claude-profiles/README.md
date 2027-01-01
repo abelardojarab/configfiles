@@ -1,13 +1,13 @@
 # Claude planner profiles
 
-`orchestrator.md.in` and `planners.json` are the single source for the five
-`orchestrator-{astra,glimmer,mistral5,qwen,sonnet}.md` agent definitions.
-`planners.json` holds the shared tool list once (`tools`) and, per planner,
-only its model, description, `Agent(...)` list, intro, workers and
+`orchestrator.md.in` and `planners.json` are the single source for the six
+`orchestrator-{astra,deepseek,glimmer,mistral5,qwen,sonnet}.md` agent
+definitions. `planners.json` holds the shared tool list once (`tools`) and, per
+planner, only its model, description, `Agent(...)` list, intro, workers and
 delegation; the shared routing and ask-gemini paragraphs live once in the
 template. `render.py` picks the notebook wording per target.
 
-Render (writes only the five files in the output directory):
+Render (writes only the six files in the output directory):
 
 ```sh
 # Host
