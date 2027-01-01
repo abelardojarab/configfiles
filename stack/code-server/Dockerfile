@@ -521,12 +521,13 @@ RUN python3 -m venv /opt/aider \
 # each script.
 COPY --chmod=0755 aider-gemini aider-opus aider-sonnet /usr/local/bin/
 
-# aider-qwen, aider-glimmer and aider-mistral5, aider on Qwen4 35B-A3B,
-# Muse Glimmer 1.5 and Mistral 5 Nano through litellm, and
+# aider-deepseek, aider-glimmer, aider-mistral5 and aider-qwen, aider on
+# DeepSeek V4 Pro (DeepInfra, paid per token), Muse Glimmer 1.5,
+# Mistral 5 Nano and Qwen4 35B-A3B through litellm, and
 # aider-orchestrator under the four names it picks its planner and
 # editor models from, as on the host; see each script.
-COPY --chmod=0755 aider-glimmer aider-mistral5 aider-qwen \
-      aider-orchestrator /usr/local/bin/
+COPY --chmod=0755 aider-deepseek aider-glimmer aider-mistral5 \
+      aider-qwen aider-orchestrator /usr/local/bin/
 RUN cd /usr/local/bin \
  && for planner in astra glimmer mistral5 qwen; do \
       ln -s aider-orchestrator "aider-orchestrator-$planner" || exit 1; \

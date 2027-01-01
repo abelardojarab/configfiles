@@ -77,6 +77,10 @@ class AiderWrapperTest(unittest.TestCase):
             ("aider-orchestrator-qwen",
              f"{_ARCHITECT} --model openai/qwen4-35b-a3b {editor} hi",
              f"openai={_LITELLM} key=k ollama="),
+            ("aider-deepseek",
+             "aider --model openai/deepseek-v4-pro "
+             "--no-show-model-warnings --no-detect-urls hi",
+             f"openai={_LITELLM} key=k ollama="),
             ("aider-glimmer",
              "aider --model openai/muse-glimmer-1.5 "
              "--no-show-model-warnings --no-detect-urls hi",
@@ -131,9 +135,10 @@ class AiderWrapperTest(unittest.TestCase):
 
     def test_the_litellm_wrappers_need_the_master_key(self):
         names = ("aider-orchestrator-astra", "aider-orchestrator-glimmer",
-                 "aider-orchestrator-mistral5", "aider-glimmer",
-                 "aider-mistral5", "aider-gemini", "aider-opus",
-                 "aider-sonnet", "aider-qwen", "aider-orchestrator-qwen")
+                 "aider-orchestrator-mistral5", "aider-deepseek",
+                 "aider-glimmer", "aider-mistral5", "aider-gemini",
+                 "aider-opus", "aider-sonnet", "aider-qwen",
+                 "aider-orchestrator-qwen")
         for name, key in itertools.product(names, (None, "")):
             with self.subTest(name=name, key=key):
                 code, log = self.run_as(name, LITELLM_MASTER_KEY=key)

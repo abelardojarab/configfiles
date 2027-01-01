@@ -1,0 +1,13 @@
+#!/bin/sh
+# Aider on DeepSeek V4 Pro, DeepInfra's, paid per token, through litellm,
+# as the host's aider-deepseek. The window and the prices come from
+# ~/.aider.model.metadata.json.
+#
+# --no-show-model-warnings: without that file's entry aider does not know
+# the model, and every run would stop at an interactive "Open
+# documentation url?" prompt. --no-detect-urls: keeps a model from making
+# aider fetch every URL-like string it writes into the chat.
+export OPENAI_API_BASE="http://litellm-claude-proxy:4000/v1"
+export OPENAI_API_KEY="${LITELLM_MASTER_KEY:?set in docker-compose.yml}"
+exec aider --model openai/deepseek-v4-pro \
+  --no-show-model-warnings --no-detect-urls "$@"
