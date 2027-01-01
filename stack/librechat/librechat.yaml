@@ -707,6 +707,19 @@ modelSpecs:
         endpoint: 'litellm (Qwen4 35B-A3B)'
         model: 'qwen4-35b-a3b'
         maxContextTokens: 262144
+    - name: 'deepseek-v4-pro-mcp'
+      label: 'DeepSeek V4 Pro + MCP'
+      group: 'DeepInfra'
+      order: 14
+      description: 'Web/info and local MCP servers attached; paid per token'
+      mcpServers: ['fetch', 'search', 'brave-search', 'context7', 'firecrawl',
+                   'stocks', 'weather', 'flights', 'filesystem', 'office',
+                   'drawio', 'jupyter', 'code', 'shell']
+      preset:
+        endpoint: 'DeepInfra (DeepSeek V4 Pro)'
+        model: 'deepseek-v4-pro'
+        # The model takes 1048576; less keeps the paid requests smaller.
+        maxContextTokens: 262144
     # GitHub Copilot presets, added 2026-12-17. maxContextTokens is each
     # model's max_prompt_tokens in api.githubcopilot.com/models.
     - name: 'copilot-claude-sonnet-5-mcp'
@@ -928,6 +941,20 @@ endpoints:
       titleConvo: true
       titleModel: 'gpt-6-luna'
       modelDisplayLabel: 'ChatGPT'
+
+    - name: 'DeepInfra (DeepSeek V4 Pro)'
+      # litellm's deepseek-v4-pro route, paid per token with
+      # DEEPINFRA_API_KEY (stack/.env). It has no fallback, so a DeepInfra
+      # error shows in the chat. The model reads no images. Titles go to a
+      # free local model.
+      apiKey: '${LITELLM_MASTER_KEY}'
+      baseURL: 'http://litellm-claude-proxy:4000/v1'
+      models:
+        default: ['deepseek-v4-pro']
+        fetch: false
+      titleConvo: true
+      titleModel: 'qwen4-35b-a3b'
+      modelDisplayLabel: 'DeepSeek V4 Pro (DeepInfra)'
 
     - name: 'GitHub Copilot'
       # GitHub Copilot through litellm's copilot/* routes, which use the
