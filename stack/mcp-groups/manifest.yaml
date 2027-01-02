@@ -13,6 +13,12 @@
 # implementers have tmux in their container. Those implementers still run
 # code on the host through jupyter, which the container lacks.
 # LibreChat's orchestrators also have mail, as they are out of subagents.
+# The implementers' own tool lists have web-info, local, documents and
+# terminal, but leave out ask-gemini, and brave-search, as search and kagi do
+# the same. Only Claude's implementers, on the host and in code-server, have
+# the aider servers. LibreChat's also have its shell server, which runs
+# commands in its container and is in no group here. OpenHands calls them
+# workers; they have its file editor, not filesystem.
 
 groups:
   web-info: [fetch, search, brave-search, kagi, context7, firecrawl]
