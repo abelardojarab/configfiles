@@ -50,15 +50,20 @@ first start takes about 3 minutes.
 
 ## Go back to Ollama
 
-vLLM and Ollama's copy of the model do not fit in memory together.
+vLLM and Ollama's copy of the model do not fit in memory together. Ollama's
+copy was deleted on 2027-01-01 because the full disk made Kubernetes evict
+pods. It has to be downloaded again (53 GB), so first make sure that 220 GB of
+the disk are free: below 147 GB (15%) the evictions start again. Deleting
+vLLM's `model` folder frees 63 GB, but vLLM then needs its own download again.
 
 ```
 docker compose down
 sudo systemctl enable --now ollama
 ```
 
-Then point the clients back. Their settings from before are on the
-Super-Server in `~/.local/state/mistral5-vllm`.
+Download and create the model with "Install" in
+`stack/ollama-mistral5/README.md`. Then point the clients back. Their settings
+from before are on the Super-Server in `~/.local/state/mistral5-vllm`.
 
 ## Replace the patched fork
 

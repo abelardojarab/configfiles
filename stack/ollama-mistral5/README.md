@@ -1,7 +1,9 @@
 # Mistral 5 Nano on ubuntu03
 
 This is the rollback for `ubuntu03/mistral5`, the vLLM service that replaced
-it on 2026-12-26. Ollama is stopped there but still has the model.
+it on 2026-12-26. Ollama is stopped there, and its copy of the model was
+deleted on 2027-01-01 to free disk space. To get it back, check the free space
+as `ubuntu03/mistral5/README.md` says, then follow "Install".
 
 Ollama on ubuntu03 (DGX Spark) served Mistral 5 Nano, a 95B
 mixture-of-experts model, as `mistral-5-nano:95b`. It replaced Laguna S 2.1
