@@ -1,0 +1,27 @@
+[Unit]
+Description=Slurm node daemon (own 19.05.5 build in /usr/local)
+After=munge.service network-online.target remote-fs.target
+# Not Requires=: Puppet restarts munge, which would then stop slurmd.
+Wants=network-online.target munge.service
+ConditionPathExists=/etc/slurm-llnl/slurm.conf
+
+[Service]
+Type=forking
+# Slurm 19.05 needs the cgroup v1 freezer, which a system booted with
+# only cgroup v2 does not mount.
+ExecStartPre=/bin/sh -c 'mkdir -p /sys/fs/cgroup/freezer && { mountpoint -q /sys/fs/cgroup/freezer || mount -t cgroup -o freezer freezer /sys/fs/cgroup/freezer; }'
+ExecStartPre=/usr/bin/install -d -o slurm -g slurm /run/slurm-llnl /var/lib/slurm-llnl/slurmd
+ExecStart=/usr/local/sbin/slurmd
+ExecReload=/bin/kill -HUP $MAINPID
+PIDFile=/run/slurm-llnl/slurmd.pid
+KillMode=process
+LimitNOFILE=131072
+LimitMEMLOCK=infinity
+LimitSTACK=infinity
+Delegate=yes
+TasksMax=infinity
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target
