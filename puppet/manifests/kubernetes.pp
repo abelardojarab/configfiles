@@ -9,7 +9,9 @@ class kubernetes {
     release  => '',
     key      => {
       name   => 'kubernetes.asc',
-      source => 'https://pkgs.k8s.io/core:/stable:/v1.28/deb/Release.key',
+      # v1.28's copy of this key expired in December 2026. Newer versions
+      # publish the same key, valid until February 2029.
+      source => 'https://pkgs.k8s.io/core:/stable:/v1.35/deb/Release.key',
     },
     include  => {
       'deb' => true,
