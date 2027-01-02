@@ -1,5 +1,9 @@
 class jenkins_agent (
   String $jenkins_url = 'https://jaraberrocal.readmyblog.org/jenkins/',
+  # Hostname => secret. An entry here wins over the one listed below. Set
+  # jenkins_agent::private_secrets in the Puppet server's Hiera data, never
+  # in this file: this repository is public.
+  Hash[String, String] $private_secrets = {},
 ) {
   # Each JNLP agent secret is tied to that host's node object in Jenkins
   # (Manage Jenkins > Nodes > <name> > connection command). A host only
@@ -11,7 +15,7 @@ class jenkins_agent (
     'ubuntu03'  => '24ab9a088e71271cb5cc0a2beac65478361e3933df0ab4361cd942451849e9c2',
     'ubuntu05'  => 'd0c59705bd4ba5d1e6e327ad662a7823a81b42cac85bf6991a9be343aeb3a83e',
     'ubuntu08'  => '36679dae4082fbfc796cce180ce6468690c81e726b536fcf31a27c4a82a88b5f',
-  }
+  } + $private_secrets
 
   $hostname = $facts['networking']['hostname']
 
