@@ -34,6 +34,7 @@ services:
       - HA_MCP_TOKEN=${HA_MCP_TOKEN:-}
       - EMACS_MCP_TOKEN=${EMACS_MCP_TOKEN:-}
       - JENKINS_MCP_TOKEN=${JENKINS_MCP_TOKEN:-}
+      - KAGI_API_KEY=${KAGI_API_KEY:-}
       - NEXTCLOUD_MCP_AUTH=${NEXTCLOUD_MCP_AUTH:-}
       - OPS_JUPYTER_MCP_TOKEN=${OPS_JUPYTER_MCP_TOKEN:-}
       - TMUX_MCP_TOKEN=${TMUX_MCP_TOKEN:-}
@@ -389,6 +390,8 @@ services:
       - NEXTCLOUD_MCP_AUTH=${NEXTCLOUD_MCP_AUTH:-}
       - AVIATION_STACK_API_KEY=${AVIATION_STACK_API_KEY}
       - BRAVE_API_KEY=${BRAVE_API_KEY}
+      # Bearer key for Kagi's hosted MCP server (librechat.yaml's kagi).
+      - KAGI_API_KEY=${KAGI_API_KEY:-}
       - RAG_API_URL=http://rag_api:8000
       # 2026-08-27: default 15min (MCP_USER_CONNECTION_IDLE_TIMEOUT unset)
       # tears down every MCP server connection for this user after any

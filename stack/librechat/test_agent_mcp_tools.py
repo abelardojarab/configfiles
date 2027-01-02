@@ -21,6 +21,10 @@ class PlanTest(unittest.TestCase):
         tools, _ = plan({"id": "x", "tools": [PIN + "drawio"]}, {})
         self.assertIn(ALL + "drawio", tools)
 
+    def test_expands_kagi(self):
+        tools, _ = plan({"id": "x", "tools": [PIN + "kagi"]}, {})
+        self.assertIn(ALL + "kagi", tools)
+
     def test_dev_servers_are_expanded_and_deferred(self):
         self.assertLessEqual(set(DEV), set(agent_mcp_tools.EXPAND))
         self.assertLessEqual(set(DEV), set(agent_mcp_tools.DEFER))

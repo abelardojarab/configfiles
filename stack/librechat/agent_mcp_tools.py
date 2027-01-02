@@ -60,7 +60,8 @@ DEV = (
     "jenkins",
 )
 EXPAND = ("drawio", "jupyter", "homeassistant", "brave-search",
-          "firecrawl", "flights", "office", "stocks", "weather") + OPS + DEV
+          "kagi", "firecrawl", "flights", "office", "stocks",
+          "weather") + OPS + DEV
 DEFER = ("homeassistant", "jupyter") + OPS + DEV
 DELEGATED = ("homeassistant", "github") + OPS + DEV
 HOST_CODE = ("jupyter", "tmux", "emacs")

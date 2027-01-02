@@ -15,7 +15,7 @@
 # LibreChat's orchestrators also have mail, as they are out of subagents.
 
 groups:
-  web-info: [fetch, search, brave-search, context7, firecrawl]
+  web-info: [fetch, search, brave-search, kagi, context7, firecrawl]
   live-data: [stocks, weather, flights]
   local: [filesystem, jupyter, code, aider-gemini, aider-opus,
           aider-sonnet, ask-gemini]
@@ -64,6 +64,11 @@ servers:
     args: [-y, "@modelcontextprotocol/server-brave-search"]
     env: {BRAVE_API_KEY: "${BRAVE_API_KEY}"}
     offer_all_tools: true
+  # Kagi's hosted server. Every search and page is paid for; the spending
+  # limit is set at kagi.com/api.
+  kagi:
+    url: "https://mcp.kagi.com/mcp"
+    headers: {Authorization: "Bearer ${KAGI_API_KEY}"}
   context7:
     command: npx
     args: [-y, "@upstash/context7-mcp"]
