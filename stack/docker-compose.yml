@@ -14,9 +14,10 @@ services:
     # in a container, so send it to the host's nginx, for share links.
     extra_hosts:
       - "jaraberrocal.readmyblog.org:host-gateway"
-      # The MCP servers that listen on the Docker bridge (slurm-mcp,
-      # read-only; ops-mcp, read-only but Zabbix; and jupyter-mcp, tmux-mcp
-      # and emacs-mcp, which run code on the host) are reached by this name.
+      # The MCP servers that listen on the Docker bridge (slurm-mcp and
+      # code-mcp, read-only; ops-mcp, read-only but Zabbix; mail-mcp, which
+      # reads and sends mail; and jupyter-mcp, tmux-mcp and emacs-mcp, which
+      # run code on the host) are reached by this name.
       - "host.docker.internal:host-gateway"
     environment:
       - AGENT_CANVAS_BASE_PATH=/canvas
@@ -29,6 +30,7 @@ services:
       # For ${VAR} in the MCP headers of ops, repos-ci, nextcloud and workers
       # (~/containers/openhands/agents): OpenHands does not decrypt headers
       # stored there, and plain ones would put the tokens in those files.
+      - CODE_MCP_TOKEN=${CODE_MCP_TOKEN:-}
       - GITHUB_PERSONAL_ACCESS_TOKEN=${GITHUB_PERSONAL_ACCESS_TOKEN:-}
       - GITLAB_MCP_TOKEN=${GITLAB_MCP_TOKEN:-}
       - HA_MCP_TOKEN=${HA_MCP_TOKEN:-}
@@ -331,9 +333,10 @@ services:
     # fetch tool can open the site's own links, such as Nextcloud shares.
     extra_hosts:
       - "jaraberrocal.readmyblog.org:host-gateway"
-      # The MCP servers that listen on the Docker bridge (slurm-mcp,
-      # read-only; ops-mcp, read-only but Zabbix; and jupyter-mcp, tmux-mcp
-      # and emacs-mcp, which run code on the host) are reached by this name.
+      # The MCP servers that listen on the Docker bridge (slurm-mcp and
+      # code-mcp, read-only; ops-mcp, read-only but Zabbix; mail-mcp, which
+      # reads and sends mail; and jupyter-mcp, tmux-mcp and emacs-mcp, which
+      # run code on the host) are reached by this name.
       - "host.docker.internal:host-gateway"
     environment:
       - HOST=0.0.0.0
